@@ -2,9 +2,16 @@
 """sc_motion_install.py - set up (or check) the Star Citizen -> SimHub motion pipeline on
 Arch / CachyOS, from this repository.
 
-  python3 setup/linux/sc_motion_install.py plan  [--game-prefix PATH] [--motion-hw HW]   read-only
-  python3 setup/linux/sc_motion_install.py apply [--game-prefix PATH] [--select] [--motion-hw HW]
+  python3 setup/linux/sc_motion_install.py plan  [--game-prefix PATH] [--motion-hw HW] [--outputs OUT]   read-only
+  python3 setup/linux/sc_motion_install.py apply [--game-prefix PATH] [--select] [--motion-hw HW] [--outputs OUT]
   python3 setup/linux/sc_motion_install.py motion-hw none|thanos|other   save that choice only
+  python3 setup/linux/sc_motion_install.py outputs simhub|yawvr|both     save that choice only
+
+MOTION OUTPUTS (OUT; testing branch - YawVR is UNTESTED, docs/YAWVR.md):
+  simhub  SimHub, any motion platform it supports (what every install did before; the default)
+  yawvr   YawVR GameLink only (SimHub, its game definition and SC Haptics are not needed)
+  both    both installed; ONE is active at a time: python3 ~/sc_output.py simhub|yawvr|off
+apply asks once in a terminal (Enter = the saved choice, else simhub); --select asks again.
 
 In a terminal, apply shows a numbered menu when several Star Citizen prefixes are found and none
 is chosen yet; the likely one (named by LUG-Helper's config, with the D-BOX connector) is
@@ -19,9 +26,12 @@ at all until every dependency is DONE:
                    used, and with several apply asks you to pick one from a menu
   D3 dbox          D-BOX HaptiSync Center's connector in that prefix (setup/linux/sc_motion_guide.py dbox)
   D4 simhub        SimHub in ~/linux-simracing-utils/pfx (the one sc_start.py starts). Other SimHub
-                   copies found elsewhere are listed but never used (sc_motion_guide.py simhub)
+                   copies found elsewhere are listed but never used (sc_motion_guide.py simhub).
+                   Not needed when the motion outputs are yawvr only
   D5 descriptor    scripts/motion_desc.bin in this repository (the capture server's message
                    schema, written by hand in tools/motion_schema.py; nothing to copy)
+  D6 gamelink      only for yawvr / both: YawVR GameLink installed (Steam app 3376270, run with
+                   Proton), its folder holding YawGLAPI.dll. env SC_GAMELINK_DIR overrides
 apply saves the assigned locations in ~/.config/sc-motion/config.json, then runs the steps:
    1 dbox-folder    ProgramData\\D-BOX\\Gaming\\LiveMotion\\StarCitizen = copy of LiveMotionConnector
                     (copies only missing files, never overwrites)
@@ -50,6 +60,12 @@ apply saves the assigned locations in ~/.config/sc-motion/config.json, then runs
                       other   generic notes only (docs/INSTALL-LINUX.md 5)
                     apply asks once in a terminal (Enter = none) and saves the choice with the
                     locations; --motion-hw HW chooses directly; `motion-hw HW` changes only it.
+  11 yawvr-plugin  yawvr / both: plugin/yawvr built with dotnet against GameLink's YawGLAPI.dll and
+                    copied into GameLink's Gameplugins folder (GameLink closed)
+  12 yawvr-tap     yawvr / both: ~/.config/sc-motion/taps.d/yawvr.json (UDP 61705, motion tap);
+                    without YawVR an old tap file is renamed aside
+  13 motion-output the active motion output (motion_output.json) is an installed one
+  Steps 7 and 8 are skipped (INFO) when SimHub is not chosen.
 Then run: python3 setup/linux/sc_motion_verify.py
 
 apply refuses while StarCitizen.exe runs. Steps that change the game prefix (1, 6) use the
@@ -68,7 +84,9 @@ import scm_motion_hw as MH  # noqa: E402
 import scm_thanos_ext as TX  # noqa: E402
 import scm_manifest as M  # noqa: E402
 import scm_simdef as SD  # noqa: E402
+import scm_yawvr as YV  # noqa: E402
 import repo_link  # noqa: E402
+O = YV.O  # scripts/scm_output.py
 
 H = L.HOME
 CRT, KEY = os.path.join(H, "lm.crt"), os.path.join(H, "lm.key")
@@ -78,8 +96,11 @@ PACMAN = "sudo pacman -S --needed python-grpcio python-protobuf openssl espeak-n
 
 
 class Ctx:
-    def __init__(self, option=None, motion_hw=None):
-        self.motion_hw = motion_hw or MH.saved(L.load_config())  # None = not chosen yet
+    def __init__(self, option=None, motion_hw=None, outputs=None):
+        cfg = L.load_config()
+        self.motion_hw = motion_hw or MH.saved(cfg)  # None = not chosen yet
+        self.outputs = O.choice_outputs(outputs) if outputs else O.installed(cfg)
+        self.gl = YV.find_gamelink(cfg.get("gamelink_dir")) if "yawvr" in self.outputs else (None,) * 4 + ("",)
         self.game, self.game_src, self.cands, self.problem = L.choose_game_prefix(option)
         self.dc = os.path.join(self.game, "drive_c") if self.game else None
         self.simhubs = L.find_simhub_copies()
@@ -242,6 +263,8 @@ def a_footprint(c):
 
 
 def s_simhub(c):
+    if "simhub" not in c.outputs:
+        return "DONE", "not needed (motion outputs: YawVR only)"
     exe = os.path.join(c.shdir, "SimHubWPF.exe")
     miss = [p for p in (L.SIMHUB_PREFIX, L.SIMHUB_WINE, exe) if not os.path.exists(p)]
     others = [x["prefix"] for x in c.simhubs if not x["used"]]
@@ -253,6 +276,8 @@ def s_simhub(c):
 
 
 def s_simdef(c):
+    if "simhub" not in c.outputs:
+        return "INFO", "skipped: SimHub not chosen (the bridge uses the repository's copy)"
     if not os.path.isdir(c.shdir):
         return "BLOCKED", "needs D4"
     st, det = SD.state(L.simdef_place(REPO, c.shdir))
@@ -266,6 +291,8 @@ def a_simdef(c):
 
 
 def s_plugin(c):
+    if "simhub" not in c.outputs:
+        return "INFO", "skipped: SimHub not chosen (no shaker effects)"
     rc, out = run_tool("sc_haptics_install.py", "check", env=c.env)
     if rc == 0:
         return "DONE", last(out)
@@ -321,6 +348,8 @@ def a_menu(c):
 
 
 def s_motion(c):
+    if "simhub" not in c.outputs:
+        return "INFO", "SimHub not chosen: the YawVR simulator is set up in GameLink"
     hw = c.motion_hw
     if hw is None:
         return "INFO", ("optional, not chosen: apply asks once; or: python3 %s motion-hw none|thanos|other"
@@ -344,12 +373,48 @@ def thanos_state(c):
     return "TODO", r["detail"]
 
 
+def s_gamelink(c):
+    if "yawvr" not in c.outputs:
+        return "DONE", "not needed (YawVR not chosen)"
+    gl, api, how, _cands, problem = c.gl
+    if not gl:
+        return "BLOCKED", problem
+    return "DONE", "%s (%s; API in %s)" % (gl, how, os.path.relpath(api, gl) if api != gl else ".")
+
+
+def s_yawplugin(c):
+    if "yawvr" not in c.outputs:
+        return "INFO", "not chosen"
+    return YV.plugin_state(c.gl[0], c.gl[1], scan=L.scan)
+
+
+def a_yawplugin(c):
+    return YV.install_plugin(c.gl[0], c.gl[1])
+
+
+def s_yawtap(c):
+    return YV.tap_state("yawvr" in c.outputs)
+
+
+def a_yawtap(c):
+    return YV.write_tap() if "yawvr" in c.outputs else YV.remove_tap()
+
+
+def s_output(c):
+    return YV.output_state(c.outputs)
+
+
+def a_output(c):
+    return YV.fix_output(c.outputs)
+
+
 DEPS = [
     ("D1", "prereqs", s_prereqs),
     ("D2", "star-citizen", s_game),
     ("D3", "dbox", s_dbox),
     ("D4", "simhub", s_simhub),
     ("D5", "descriptor", s_desc),
+    ("D6", "gamelink", s_gamelink),
 ]
 STEPS = [
     (1, "dbox-folder", s_folder, a_folder),
@@ -362,6 +427,9 @@ STEPS = [
     (8, "plugin", s_plugin, a_plugin),
     (9, "menu", s_menu, a_menu),
     (10, "motion-hw", s_motion, None),
+    (11, "yawvr-plugin", s_yawplugin, a_yawplugin),
+    (12, "yawvr-tap", s_yawtap, a_yawtap),
+    (13, "motion-output", s_output, a_output),
 ]
 
 
@@ -393,6 +461,8 @@ def show_locations(c):
 
 def show_plan(c):
     print("sc_motion_install plan (read-only)  repo %s" % REPO)
+    print("Motion outputs: %s%s" % (", ".join(O.NAMES[o] for o in c.outputs),
+                                   "  (YawVR: UNTESTED testing branch, docs/YAWVR.md)" if "yawvr" in c.outputs else ""))
     print()
     show_locations(c)
     print("Dependencies (must all be DONE before apply changes anything):")
@@ -427,14 +497,15 @@ def show_plan(c):
     return 5
 
 
-def do_apply(option, select, motion_hw=None):
+def do_apply(option, select, motion_hw=None, outputs=None):
     if L.scan(L.GAME_EXE):
         print("REFUSED: StarCitizen.exe is running. Quit the game first.")
         return 2
     picked, how, _, problem = L.pick_game_prefix(option, force_menu=select)
     if picked and how == "chosen in the menu":
         option = picked
-    c = Ctx(option)
+    out_choice, out_how = YV.choose_outputs(outputs, L.load_config(), menu=True, force_menu=select)
+    c = Ctx(option, outputs=out_choice)
     if how == "chosen in the menu" and c.game:
         c.game_src = how
     bad = [(n, name, check(chk, c)) for n, name, chk in DEPS]
@@ -448,12 +519,18 @@ def do_apply(option, select, motion_hw=None):
     cfg = L.load_config()
     hw, hw_how = MH.choose(motion_hw, cfg, menu=True)
     c.motion_hw = hw
-    cfg.update({"game_prefix": c.game, "simhub_dir": c.shdir, "repo": REPO, MH.KEY: hw})
+    cfg.update({"game_prefix": c.game, "simhub_dir": c.shdir, "repo": REPO, MH.KEY: hw,
+                O.INSTALLED_KEY: c.outputs})
+    if c.gl[0]:
+        cfg["gamelink_dir"] = c.gl[0]
     L.save_config(cfg)
     print("Locations assigned (saved in %s):" % L.CONFIG)
     print("  Star Citizen prefix: %s" % c.game)
-    print("  SimHub:              %s" % c.shdir)
+    print("  SimHub:              %s" % (c.shdir if "simhub" in c.outputs else "not used (YawVR only)"))
     print("  Motion hardware:     %s (%s; optional)" % (MH.SHORT[hw], hw_how))
+    print("  Motion outputs:      %s (%s)" % (", ".join(O.NAMES[o] for o in c.outputs), out_how))
+    if c.gl[0]:
+        print("  YawVR GameLink:      %s" % c.gl[0])
     for n, name, chk, act in STEPS:
         st, det = check(chk, c)
         if st == "TODO" and act:
@@ -466,6 +543,17 @@ def do_apply(option, select, motion_hw=None):
                 break
     print()
     return show_plan(Ctx(option))
+
+
+def save_outputs(choice):
+    """`outputs OUT`: saves only the motion-output choice; apply then installs / removes the parts."""
+    cfg = L.load_config()
+    old = O.saved_choice(cfg)
+    cfg[O.INSTALLED_KEY] = O.choice_outputs(choice)
+    L.save_config(cfg)
+    print("Motion outputs: %s (was %s), saved in %s" % (choice, old or "not chosen (simhub)", L.CONFIG))
+    print("Next: python3 %s apply   (installs or puts aside the YawVR parts)" % os.path.relpath(os.path.abspath(__file__), REPO))
+    return 0
 
 
 def save_motion_hw(hw):
@@ -489,8 +577,17 @@ def main(argv):
     ap.add_argument("--game-prefix")
     ap.add_argument("--select", action="store_true")
     ap.add_argument("--motion-hw", dest="motion_hw")
+    ap.add_argument("--outputs")
     ap.add_argument("value", nargs="?")
     a, extra = ap.parse_known_args(argv[1:])
+    if a.cmd == "outputs":
+        if a.value not in O.CHOICES or extra or a.select or a.motion_hw or a.game_prefix or a.outputs:
+            print(__doc__)
+            return 1
+        return save_outputs(a.value)
+    if a.outputs is not None and a.outputs not in O.CHOICES:
+        print(__doc__)
+        return 1
     if a.cmd == "motion-hw":
         if not MH.valid(a.value) or extra or a.select or a.motion_hw or a.game_prefix:
             print(__doc__)
@@ -501,8 +598,8 @@ def main(argv):
         print(__doc__)
         return 1
     if a.cmd == "plan":
-        return show_plan(Ctx(a.game_prefix, a.motion_hw))
-    return do_apply(a.game_prefix, a.select, a.motion_hw)
+        return show_plan(Ctx(a.game_prefix, a.motion_hw, a.outputs))
+    return do_apply(a.game_prefix, a.select, a.motion_hw, a.outputs)
 
 
 if __name__ == "__main__":

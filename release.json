@@ -1,6 +1,6 @@
 {
  "contract": 1,
- "date": "2026-11-22",
+ "date": "2026-11-29",
  "files": {
   ".gitattributes": {
    "role": "doc",
@@ -16,7 +16,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "436da99fe25e9bb5a8ba32fd3e69868f44a03eab1a3506553a07fd2f8f61179a"
+   "sha256": "fa636f616aa29fb5617ea6024718538daf9b3d7557efc510b3a676e32f931c03"
   },
   "LICENSE": {
    "role": "doc",
@@ -24,7 +24,7 @@
   },
   "README.md": {
    "role": "doc",
-   "sha256": "376edf0e41ec1f1e176dec387f3b6b5cd81bea3498129a818521220f5be3deb5"
+   "sha256": "3f0d70737c29e4771fd2f63e381131eb8432430367ba3db0267cb9d7c76a2a53"
   },
   "addons/catalog.json": {
    "role": "doc",
@@ -74,9 +74,13 @@
    "role": "doc",
    "sha256": "3eb5dde3caaf25a2f595124ee98155fe61ffc4e32a2dcca7819db8a07c961465"
   },
+  "docs/YAWVR.md": {
+   "role": "doc",
+   "sha256": "dba3f9c65e03ba659b4916ae927dc790596a9fd9c1c5572b2054840e919da872"
+  },
   "gui/panels.json": {
    "role": "setup",
-   "sha256": "e420fd2f6bc816d3ed78866d27a112df4e1fc1d528c2b38e06147b1392d7febe"
+   "sha256": "25824dad6b8a53eff49c5bf8b9817e0f3368739c57688e5ecddbf87b04e5bc24"
   },
   "gui/panels/__init__.py": {
    "role": "setup",
@@ -97,6 +101,10 @@
   "gui/panels/p_mfd.py": {
    "role": "setup",
    "sha256": "8ffd23977c88221a50004d48f7add5dc8a418f83acd8e5da86c738f89d8ecc0d"
+  },
+  "gui/panels/p_output.py": {
+   "role": "setup",
+   "sha256": "81db8a87beabd508ae827ad5496c26d7b837f07439fabe371ce33971bc32ba0b"
   },
   "gui/panels/p_simhub.py": {
    "role": "setup",
@@ -120,7 +128,7 @@
   },
   "gui/scm_control.py": {
    "role": "setup",
-   "sha256": "58d142b7307fc134d33adcac99f620943bbe53cd8048a478aea7bd4a3ff111dd"
+   "sha256": "8168647fa176a2e21297b2b3b1b3097dba16492e03d10488828ff83f3ecd55ae"
   },
   "gui/ui_base.py": {
    "role": "setup",
@@ -162,6 +170,30 @@
    "role": "plugin",
    "sha256": "6b2499a783c1647850740b12f0024457492fca669482734d8c8c36eb72eabbcb"
   },
+  "plugin/yawvr/README.md": {
+   "role": "plugin",
+   "sha256": "2c2cce42ff8672952c8dca801677f4f20587601c42b5fbedda22f299c6e10f55"
+  },
+  "plugin/yawvr/src/LogoPng.cs": {
+   "role": "plugin",
+   "sha256": "2f049c6b294229a6a3c350c8b9ccf7e822bba85ab3f4eb7caf1cd22f760663a7"
+  },
+  "plugin/yawvr/src/MotionPath.cs": {
+   "role": "plugin",
+   "sha256": "541a879327e975ca92d158f1034645c307dfe0b72f80068be1ef2611a1dff569"
+  },
+  "plugin/yawvr/src/ScMotionYawVR.csproj": {
+   "role": "plugin",
+   "sha256": "59fff66149bb4a8af0a86ddc9897942a1f5b197806d34ab49bd4096419f5f551"
+  },
+  "plugin/yawvr/src/StarCitizenPlugin.cs": {
+   "role": "plugin",
+   "sha256": "6c1bd8dd4bcdf396b166fa65ef19a39595a93af66ef222f986d87479bb467403"
+  },
+  "plugin/yawvr/src/default.yawglprofile": {
+   "role": "plugin",
+   "sha256": "c31f3ac57594194cb3b4d5fd2c0f89c6faffcbcaebbd334b4b91fea0c2fc2af4"
+  },
   "scripts/README.md": {
    "role": "runtime",
    "sha256": "4f03c7a49affcb7b0018368be1d6cbf1a2f5794ed0077bcc580c432daad40a3d"
@@ -184,7 +216,7 @@
   },
   "scripts/lm_simhub4t.py": {
    "role": "motion",
-   "sha256": "ee6a32d055e3eee4df8440c8078eab616a19b523a4b83153fdfddc80066aa529"
+   "sha256": "031a65ef418d808bad9dd315ce057376a442c42b13c5ab457dd5934a105d266a"
   },
   "scripts/motion_desc.bin": {
    "role": "motion",
@@ -210,17 +242,25 @@
    "role": "runtime",
    "sha256": "53168ac2b6ff2a434e2fa739a4947bd772817d4bf7c73723566ab8e8f64950ce"
   },
+  "scripts/sc_output.py": {
+   "role": "runtime",
+   "sha256": "b7b6fa809d0d54632e576e57fcd4ff843bebd68335c4f081208e0fdc32178532"
+  },
   "scripts/sc_start.py": {
    "role": "runtime",
-   "sha256": "36c61c61c9496017d405db5c1c26e451de908d444d90b12792c109bb45a16b00"
+   "sha256": "6507d86dd036a776266237aca7148e8129adbb1b82926f215722ae79667063ff"
   },
   "scripts/scm_errlog.py": {
    "role": "runtime",
    "sha256": "1efc85cd26c3a9d372d58d1747c4bac7711db90415a91136c699ed163fd05be7"
   },
+  "scripts/scm_output.py": {
+   "role": "motion",
+   "sha256": "364764bff85095e02c92f84da0d23f5ebe134fe941ddcec3b3747286e20f88c8"
+  },
   "scripts/scm_taps.py": {
    "role": "runtime",
-   "sha256": "905a7bffebec059c6d448a14c9c11478f28f312b4c682555c6c2f39444761056"
+   "sha256": "91cb6142c742f4ea81645bdf28dca52ff0e42a850bb82922a292bbe49e8cdaa4"
   },
   "setup/common/scm_addons.py": {
    "role": "setup",
@@ -254,6 +294,10 @@
    "role": "setup",
    "sha256": "bb7bc0c26396786b620351d56d146b8432a7bd8eded20f83e90d46e1e350c366"
   },
+  "setup/common/scm_yawvr.py": {
+   "role": "setup",
+   "sha256": "cfea9201b76a420ef69ccf5620a2e870d2795c483ba77e05ab2b95fc11b344a2"
+  },
   "setup/linux/dbox-wine/NetSecurity/NetSecurity.psd1": {
    "role": "setup",
    "sha256": "def8bf8bae345060e122a74bce1f878a642b2605265cf8f2874634d8e8bb601a"
@@ -280,7 +324,7 @@
   },
   "setup/linux/sc_motion_install.py": {
    "role": "setup",
-   "sha256": "ccddecfbf06ff9da0ff9258024b3bd5783eb97b9b4dc9764f28d4e3529aa7771"
+   "sha256": "6c9394e5427aed37734e7ad4a043bc39f697d6c1dd657bef5d01e18b0ebc0023"
   },
   "setup/linux/sc_motion_verify.py": {
    "role": "setup",
@@ -308,11 +352,11 @@
   },
   "setup/windows/sc_install_win.py": {
    "role": "setup",
-   "sha256": "a77fee015e75a3b0546b08aa9c095782e0afaabc00d81ae6ee788811fa05b663"
+   "sha256": "dd73f582913fe9fd4816d11d105ebd930773254aedbd6fbbfc0b980d9efd1115"
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
-   "sha256": "73ecf828c6b83b1c57c1709993ea5b42cef29e6ddd41c3b9acfce5d8fb17d7ae"
+   "sha256": "f18809b02a2d957e3ed896421195d4fa99bb29b3e2b6e9ff99c99a927c848313"
   },
   "setup/windows/sc_verify_win.py": {
    "role": "setup",
@@ -340,7 +384,7 @@
   },
   "tools/linkmap.json": {
    "role": "setup",
-   "sha256": "1e3b54b834f4f9e0c60f93e35b585bdbac86591b12403a62459c54a13625304c"
+   "sha256": "5caa84b4a3fe4bab87c7b1f6efba203c6b7965a723a648156bbaa5a0086e0bb0"
   },
   "tools/motion_schema.py": {
    "role": "setup",
@@ -352,11 +396,11 @@
   },
   "tools/scm_manifest.py": {
    "role": "setup",
-   "sha256": "0853150d1ff98955493eb8e14a0faad784405aa52a43a275b2fac5bd9f80091b"
+   "sha256": "1f6cd958115d7ddf5892ab497d0d61bb4cb26517d506c680e1f1079aa1d3cff2"
   }
  },
- "motion_values_changed": false,
+ "motion_values_changed": true,
  "name": "SC-Motion-Haptic-Bridge",
- "tag": "v0.2.2-alpha",
- "version": "0.2.2-alpha"
+ "tag": "v0.2.2-alpha.yawvr.1",
+ "version": "0.2.2-alpha.yawvr.1"
 }

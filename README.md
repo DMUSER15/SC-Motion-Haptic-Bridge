@@ -72,6 +72,10 @@ The launcher and the control window check GitHub for a newer release each time t
 
 New: `python3 ~/sc_start.py rollback` (Windows: `sc_start_win.py rollback`) undoes the newest update from its backup. Details: [docs/UPDATING.md](docs/UPDATING.md).
 
+## YawVR (testing branch, untested)
+
+This branch adds an **untested** YawVR GameLink output: install SimHub, YawVR or both, and switch between them while running (one at a time). Read [docs/YAWVR.md](docs/YAWVR.md) first. Nobody has run it on a YawVR seat yet.
+
 ## Add-ons
 
 **[SC-MFD-Motion-Addon](https://github.com/DMUSER15/SC-MFD-Motion-Addon)** is the first add-on: a multi-function display on a Stream Deck, a touch screen or a second monitor (ship view, gear, shields, hits; buttons send keys). Install it from the control window's MFD card (**Install MFD**; the button reads **UPDATE MFD** when a newer release is out) or with `addon install mfd`. Its README lists the Python modules it needs (Pillow; PySide6, python-elgato-streamdeck + hidapi, python-evdev as you use them) with Linux and Windows install commands.

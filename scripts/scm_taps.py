@@ -10,6 +10,9 @@ An add-on asks for its own copy of the telemetry with one small file in the taps
   - The launcher (sc_start.py) starts each usable tap's "run" command after its self-test and
     stops it (Ctrl-C first) when it stops the pipeline.
   - Removing the file removes the tap at the next start.
+  - "motion": true (optional, UNTESTED testing branch) marks a tap that drives a motion platform
+    (the YawVR GameLink plugin). The tee sends it posts only while it is the active motion output
+    (scm_output.py: SimHub OR one motion tap, never both); its name is the output's name.
 
 A tap is usable when: the file is a JSON object under 64 KB, "name" is 2-32 lower-case letters,
 digits, - or _ and equals the file name, "port" is inside an add-on range and is not a bridge
@@ -37,6 +40,7 @@ BRIDGE_PORTS = frozenset((61666, 61700, 61701, 61702, 61703, 61709, 61710, 30777
 MAX_TAPS = 8
 MAX_FILE = 64 * 1024
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+RESERVED_NAMES = frozenset(("simhub", "off"))   # motion output names that are not taps
 
 
 def config_dir():
@@ -63,7 +67,8 @@ def port_ok(port):
 
 
 def load(folder=None):
-    """-> (taps, notes). taps: [{"name", "port", "run" (list or None), "file"}] in file-name order;
+    """-> (taps, notes). taps: [{"name", "port", "run" (list or None), "motion" (bool), "file"}] in
+    file-name order;
     notes: one text per file that was skipped or disabled."""
     folder = folder or taps_dir()
     taps, notes, used = [], [], set()
@@ -94,13 +99,18 @@ def load(folder=None):
                 raise ValueError("port %r is not an add-on port (%s)" % (port, ", ".join("%d-%d" % r for r in RANGES)))
             if port in used:
                 raise ValueError("port %d is already used by another tap" % port)
+            motion = rec.get("motion", False)
+            if not isinstance(motion, bool):
+                raise ValueError("'motion' must be true or false")
+            if motion and name in RESERVED_NAMES:
+                raise ValueError("a motion tap may not be named %r" % name)
             if len(taps) >= MAX_TAPS:
                 raise ValueError("more than %d taps" % MAX_TAPS)
             run = rec.get("run")
             if run is not None and not isinstance(run, list):
                 raise ValueError("'run' must be a list")
             used.add(port)
-            taps.append({"name": name, "port": port, "run": run, "file": path})
+            taps.append({"name": name, "port": port, "run": run, "motion": motion, "file": path})
         except (OSError, ValueError) as e:
             notes.append("%s: skipped (%s)" % (n, e))
     return taps, notes
@@ -133,7 +143,7 @@ def main():
     print("taps folder: %s" % taps_dir())
     for t in taps:
         argv, why = run_command(t)
-        print("  %-10s UDP %d  %s" % (t["name"], t["port"],
+        print("  %-10s UDP %d %s %s" % (t["name"], t["port"], "[motion]" if t["motion"] else "",
                                      ("starts: " + " ".join(argv[1:])) if argv else ("not started: " + why) if why else "no run command"))
     for n in notes:
         print("  " + n)

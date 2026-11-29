@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — YawVR testing branch (UNTESTED)
+
+> **Not tested on a YawVR simulator or the YawVR Emulator.** Tested on Linux with stand-ins only. **Motion path changed** (the tee decides which output gets motion): first run with nobody in the rig and motion power off, then nobody in the rig with power on, then a person. Read [docs/YAWVR.md](docs/YAWVR.md).
+
+### YawVR GameLink output (new, untested)
+- `plugin/yawvr`: a YawVR GameLink plugin. It gets the telemetry from the bridge on add-on tap port UDP 61705, so the bridge needs no new port. It uses the bridge's motion rules (signs, landed gate, seat gate, stale ramp, glitch hold) and the SC Haptics effects (same `effects.json`) for vibration. The default profile has Yaw switched off.
+- Installers: new choice **motion outputs** `simhub` (default, as before) / `yawvr` / `both` (`--outputs`, or the `outputs` command). With `yawvr` the installers:
+  - find GameLink (Steam app 3376270, or `SC_GAMELINK_DIR`)
+  - build and install the plugin
+  - write the tap file `taps.d/yawvr.json` (`"motion": true`)
+  - skip SimHub, its game definition and SC Haptics when SimHub is not chosen
+
+### One motion output at a time
+- The tee sends motion either to the bridge (SimHub) or to the YawVR tap, never both. The choice lives in `motion_output.json`. Without that file and without YawVR, behaviour is exactly as before.
+- Switch while running: `sc_output.py simhub|yawvr|off|toggle`, or the control window's new **Motion output** card (shown only when YawVR is installed). After a switch, neither output gets motion for 1.0 s (hand-over), then the new one fades in. The shakers and the MFD always get telemetry.
+- Launchers: show the installed and active outputs. They don't start SimHub when it isn't an output, and they use the repository's game definition when SimHub's copy is missing.
+- Launcher self-test (terminal launchers and the control window) tests the **active** output's path: SimHub active → the bridge's packets on UDP 30777, as before; YawVR active → the tee's byte-for-byte copy on the YawVR tap port (only while GameLink's plugin is not listening yet, so the test frames reach no simulator); off → skipped.
+- Control window: does not start SimHub when SimHub is not one of the motion outputs.
+
 ## 0.2.2-alpha
 
 ### Control window: install and update the MFD add-on

@@ -529,6 +529,11 @@ class Control:
         for p in (sc.CAPTURE_SCRIPT, sc.BRIDGE_SCRIPT, sc.BRIDGE_CMD[2]):
             if not os.path.exists(p):
                 return self._fail("missing %s" % p)
+        if hasattr(sc, "motion_outputs"):      # SimHub / YawVR (testing branch); sets LM_SIMDEF without SimHub
+            try:
+                self._step("outputs", "ok", sc.motion_outputs()[2])
+            except Exception as e:  # noqa: BLE001
+                self._step("outputs", "warn", "motion outputs not read (%s)" % e)
         pkt, _, layout = sc.bridge_layout()
         if pkt is None:
             return self._fail("SimHub game definition: " + layout)
@@ -586,7 +591,19 @@ class Control:
         self._step("bridge", "ok", "listening on UDP %d (%s)" % (sc.BRIDGE_PORT_UDP, os.path.basename(sc.BRIDGE_CMD[2])))
         sh_state, _ = sc.simhub_state()
         game = bool(sc.scan(sc.GAME_EXE))
-        if sh_state == "running":
+        active_out = None
+        if hasattr(sc, "output_selftest"):     # testing branch: test the ACTIVE motion output's path
+            try:
+                active_out = sc.motion_outputs()[1]
+            except Exception:  # noqa: BLE001
+                active_out = None
+        if active_out not in (None, "simhub"):
+            ok, msg = sc.output_selftest(active_out, sh_state == "running", game)
+            if ok is False:
+                return self._fail("bridge self-test failed: " + msg)
+            self._step("bridge self-test", "ok" if ok else "warn", msg)
+            self._set(selftest="passed" if ok else "skipped")
+        elif sh_state == "running":
             self._step("bridge self-test", "warn", "skipped: SimHub already owns UDP %d" % sc.SIMHUB_PORT_UDP)
             self._set(selftest="skipped")
         else:
@@ -602,7 +619,15 @@ class Control:
         self._set(pipeline="running", pipeline_detail="")
         if not os.path.exists(sc.HAPTICS_DLL):
             self._step("SC Haptics plugin", "warn", "not installed in SimHub; motion works, shaker effects will not")
-        if self.settings.get("start_simhub", True):
+        simhub_out = True
+        if hasattr(sc, "motion_outputs"):
+            try:
+                simhub_out = "simhub" in sc.motion_outputs()[0]
+            except Exception:  # noqa: BLE001
+                simhub_out = True
+        if not simhub_out:
+            self._step("SimHub", "ok", "not one of your motion outputs (YawVR only); not started")
+        elif self.settings.get("start_simhub", True):
             if sh_state == "none":
                 self.start_simhub()
             elif sh_state == "stuck":

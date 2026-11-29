@@ -22,6 +22,10 @@ Same order and checks as sc_start.py on Linux, reusing its helpers (imported unc
   1c bridge layout: SimHub's registered "Star Citizen" game definition (abort if unusable)
   4  tee + bridge (lm_simhub4t.py), wait for UDP 61700
   5  self-test with all-zero frames (only while SimHub is not running: nothing reaches the rig)
+     (testing branch: the ACTIVE output's path; YawVR = the tee's copy on its tap port, only while
+      GameLink's plugin is not listening)
+  0b motion outputs (testing branch; YawVR UNTESTED): installed SimHub / YawVR and the active one
+     (sc_output.py switches); without SimHub as an output, 6 and 6b are skipped
   6  SimHub (never a second instance); warn if SCHaptics.dll is missing
   6b warn if SimHub's active game (from its log) is not Star Citizen
   7  rig pause: press Enter when the rig is powered and SimHub shows it connected
@@ -250,6 +254,10 @@ def main():
     if note:
         S.say(note)
 
+    outputs, active_out, out_text = S.motion_outputs()
+    use_simhub = "simhub" in outputs
+    S.say(out_text)
+
     blockers = S.scan(*S.BLOCKER_NEEDLES)
     if blockers:
         for pid, cmd in blockers:
@@ -301,23 +309,24 @@ def main():
     S.wait_for(lambda: S.listening("udp", S.BRIDGE_PORT_UDP), brg, "bridge", brg_log, 10)
     S.say("bridge listening on UDP %d" % S.BRIDGE_PORT_UDP)
 
-    if simhub_running:
-        S.say("self-test of bridge output skipped: SimHub already owns UDP %d" % S.SIMHUB_PORT_UDP)
-    else:
-        ok, msg = S.selftest(expect_zero=not game_running)
-        if ok is False:
-            S.fail("bridge self-test failed: " + msg)
-        S.say(("bridge self-test passed: " if ok else "bridge self-test: ") + msg)
+    ok, msg = S.output_selftest(active_out, simhub_running, game_running)   # the active output's path
+    if ok is False:
+        S.fail("bridge self-test failed: " + msg)
+    S.say(("bridge self-test passed: " if ok else "bridge self-test: ") + msg)
 
     S.start_addons(addons)   # add-ons (taps with a run command), after the self-test
 
     dll = os.path.join(SIMHUB_DIR, "SCHaptics.dll")
-    if os.path.exists(dll):
+    if not use_simhub:
+        S.say("SimHub is not one of your motion outputs; not starting it")
+    elif os.path.exists(dll):
         S.say("SC Haptics plugin installed (SCHaptics.dll)")
     else:
         S.say("WARNING: SC Haptics plugin not installed in SimHub (no %s); motion works, shaker "
               "effects will not." % dll)
-    if simhub_running:
+    if not use_simhub:
+        pass
+    elif simhub_running:
         S.say("SimHub is already running; not starting another one")
     else:
         if not os.path.exists(SIMHUB_EXE):
@@ -332,14 +341,22 @@ def main():
         S.say("SimHub started (it keeps running after this script ends)")
         time.sleep(5)   # let SimHub log which game it loaded
 
-    active = S.simhub_active_game()
-    if active is None:
+    active = S.simhub_active_game() if use_simhub else ""
+    if not use_simhub:
+        pass
+    elif active is None:
         S.say("could not read SimHub's active game from its log; make sure Star Citizen is selected in SimHub")
     elif S.SIMDEF_UUID not in active:
         S.say("WARNING: SimHub's active game is %s, not Star Citizen. SimHub will wait for that game's "
               "data and the rig gets nothing. Select Star Citizen in SimHub's game list." % active)
     else:
         S.say("SimHub's active game: Star Citizen")
+
+    if "yawvr" in outputs:
+        S.say(S.YAWVR_NOTE)
+        if active_out != "yawvr":
+            S.say("note: the active motion output is %s, so the YawVR plugin gets no telemetry until you "
+                  "switch: py -3 %%USERPROFILE%%\\sc-motion\\sc_output.py yawvr" % active_out)
 
     if S.STATE.get("motion_changed"):
         S.motion_changed_reminder()
