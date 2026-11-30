@@ -4,6 +4,10 @@
 
 > **Not tested on a YawVR simulator or the YawVR Emulator.** Tested on Linux with stand-ins only. **Motion path changed** (the tee decides which output gets motion): first run with nobody in the rig and motion power off, then nobody in the rig with power on, then a person. Read [docs/YAWVR.md](docs/YAWVR.md).
 
+### Certificate repair on PCs without D-BOX's original certificate (0.2.2-alpha.yawvr.2)
+- Newer HaptiSync installs contain no `livemotion.crt` at all. The certificate check then reported both copies missing, and **repair** refused with "livemotion.crt.orig missing or not the known D-BOX original", so motion could not start (found by a Windows tester). `sc_lmcert.py` 1.4: `repair`, `footprint all` and `vault save` no longer need a saved original; repair creates every copy from your `lm.crt`. When a copy in the prefix still is D-BOX's original, it is saved as `livemotion.crt.orig` first (it is only needed to go back to D-BOX's own Motion Engine). `footprint minimal` still needs it and says so.
+- Installers (Linux step 3, Windows step 4) show `not needed` instead of BLOCKED when there is no original, so the footprint step runs and creates the copies; the verifiers show the `livemotion.crt.orig` line as INFO in that case. `status` names where the original is (saved / in the prefix / none).
+
 ### YawVR GameLink output (new, untested)
 - `plugin/yawvr`: a YawVR GameLink plugin. It gets the telemetry from the bridge on add-on tap port UDP 61705, so the bridge needs no new port. It uses the bridge's motion rules (signs, landed gate, seat gate, stale ramp, glitch hold) and the SC Haptics effects (same `effects.json`) for vibration. The default profile has Yaw switched off.
 - Installers: new choice **motion outputs** `simhub` (default, as before) / `yawvr` / `both` (`--outputs`, or the `outputs` command). With `yawvr` the installers:

@@ -249,6 +249,47 @@ def backup_dbox_original(drive_c, dest):
     return False, "no copy in the prefix matches the known D-BOX original sha256"
 
 
+NO_ORIGINAL = ("no D-BOX original on this PC (newer HaptiSync installs ship no livemotion.crt); motion uses your own "
+               "certificate; going back to D-BOX's own Motion Engine means reinstalling HaptiSync")
+
+
+def original_state(drive_c, dest):
+    """Is D-BOX's original livemotion.crt saved at dest? -> (state, detail), state one of
+    'ok' (saved, known sha), 'bad' (dest is something else), 'capturable' (not saved, but a copy in
+    the prefix still is the original) or 'none' (no original anywhere: newer HaptiSync, C1)."""
+    if os.path.isfile(dest):
+        if sha256(dest) == DBOX_ORIG_SHA:
+            return "ok", "%s is the known D-BOX original" % dest
+        return "bad", "%s is not the known D-BOX original (another D-BOX version?)" % dest
+    if drive_c and any(sha256(p) == DBOX_ORIG_SHA for p in dbox_cert_copies(drive_c)):
+        return "capturable", "D-BOX's original livemotion.crt is in the prefix but not saved to %s yet" % dest
+    return "none", NO_ORIGINAL
+
+
+def original_step(drive_c, dest):
+    """Installer step 'D-BOX original' (Linux and Windows). -> (DONE|TODO|BLOCKED, detail)."""
+    st, det = original_state(drive_c, dest)
+    if st == "ok":
+        return "DONE", det
+    if st == "bad":
+        return "BLOCKED", det + ". Check it, then set SC_CERT_ORIG_SHA to its sha256"
+    if st == "capturable":
+        return "TODO", "copy D-BOX's original livemotion.crt to %s (needed only to go back to D-BOX's Motion Engine)" % dest
+    return "DONE", "not needed: " + det
+
+
+def original_verify(drive_c, dest):
+    """Verifier line for the saved D-BOX original. -> (PASS|FAIL|INFO, detail)."""
+    st, det = original_state(drive_c, dest)
+    if st == "ok":
+        return "PASS", "known D-BOX original"
+    if st == "none":
+        return "INFO", det
+    if st == "capturable":
+        return "FAIL", det + "; save it before a repair replaces it (installer apply, or sc_lmcert repair saves it first)"
+    return "FAIL", det
+
+
 def original_available(drive_c, dest):
     if os.path.isfile(dest) and sha256(dest) == DBOX_ORIG_SHA:
         return True

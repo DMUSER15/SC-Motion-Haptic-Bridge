@@ -112,7 +112,7 @@ Then it runs the steps that are TODO:
 | 1 | dbox-folder | LiveMotionConnector → StarCitizen (copies missing files only; elevated) |
 | 2 | dbox-config | connector points at 127.0.0.1:61666 / LiveMotionComm (check only) |
 | 3 | port-61666 | nothing else holds the port (section 4) |
-| 4 | dbox-original | keeps D-BOX's original certificate as `%USERPROFILE%\livemotion.crt.orig` |
+| 4 | dbox-original | keeps D-BOX's original certificate as `%USERPROFILE%\livemotion.crt.orig`. Newer HaptiSync installs ship no `livemotion.crt` at all: then the step says `DONE not needed` and step 7 creates both copies from your `lm.crt` |
 | 5 | cert-pair | creates `%USERPROFILE%\lm.crt` + `lm.key`, only if both are missing |
 | 6 | files | copies the runtime scripts to `%USERPROFILE%\sc-motion` |
 | 7 | footprint | your certificate in every copy of `livemotion.crt` in D-BOX's folders, backups first (elevated) |
@@ -204,6 +204,7 @@ Expected PASS lines: `game connected (GetIdentification)`, `telemetry stream ope
   ```
 
   `repair` puts your certificate back into every copy, with backups. It also creates a copy the update deleted (the connector folder is still there but its `livemotion.crt` is gone). Then run the verifier with `--live` (section 8). The SC Haptics plugin does not touch certificates. If the launcher offers **[r]epair** in a normal (not elevated) window, it answers "no permission" and prints the command to run as administrator.
+- **`lmcert check` says `copy missing` for both copies on a fresh install, and the verifier showed `livemotion.crt.orig` FAIL:** newer HaptiSync installs contain no `livemotion.crt` at all, so there is no D-BOX original to keep. From this version on, step 4 says `not needed`, `lmcert repair` (administrator PowerShell, as above) creates both copies from your `lm.crt`, and the verifier shows that line as INFO. Going back to D-BOX's own Motion Engine on such a PC means reinstalling HaptiSync.
 - **Installer shows `7 footprint TODO` after an update:** the plan line names each copy the connector reads, for example `LiveMotionConnector missing, StarCitizen custom`. Run the installer's apply in an administrator PowerShell (or `lmcert repair` as above); it creates the missing copy, and the plan shows `7 footprint DONE`. A D-BOX update may also add new folders under `LiveMotion` (for example with empty `dbxLive*.dll` files). Leave them alone; the bridge does not use them.
 - **Error logs:** a run that had an error or a crash leaves a plain-English log in `%LOCALAPPDATA%\sc-motion\logs` (the 5 newest). `py -3 $env:USERPROFILE\sc-motion\scm_errlog.py list`, then `... show 1`. Your user folder is written as `~`, so a log can be shared as it is.
 - **Certificate tools:** `py -3 $env:USERPROFILE\sc-motion\sc_cert_win.py lmcert status`. All commands work: `check`, `selftest`, `repair`, `footprint all`, `new`, `activate`, `rollback` (run the writing ones elevated).

@@ -190,9 +190,8 @@ def sec_dbox(R, gp):
 
 def sec_cert(R, gp):
     env = L.full_env(gp, L.simhub_dir())
-    ok = os.path.isfile(ORIG) and C.sha256(ORIG) == C.DBOX_ORIG_SHA
-    R.add("PASS" if ok else "FAIL", "cert", "~/livemotion.crt.orig", "known D-BOX original" if ok else
-          "missing or different", "python3 setup/linux/sc_motion_install.py apply (step 6)")
+    sev, det = C.original_verify(os.path.join(gp, "drive_c") if gp else None, ORIG)
+    R.add(sev, "cert", "~/livemotion.crt.orig", det, "python3 setup/linux/sc_motion_install.py apply (step 3)")
     rc, out = tool("sc_lmcert.py", "check", env=env)
     st = {0: "PASS", 9: "WARN"}.get(rc, "FAIL")
     R.add(st, "cert", "sc_lmcert.py check", last(out) if rc is not None else out,

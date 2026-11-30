@@ -106,9 +106,8 @@ def main(argv):
     else:
         R.add("PASS", "dbox", "port 61666", "free" if not held else "our capture server")
     # cert
-    ok = os.path.isfile(ORIG) and C.sha256(ORIG) == C.DBOX_ORIG_SHA
-    R.add("PASS" if ok else "FAIL", "cert", "livemotion.crt.orig", "known D-BOX original" if ok else "missing or different",
-          "Install-SCMotion.ps1 -Apply (step 4)")
+    sev, det = C.original_verify(DRIVE, ORIG)
+    R.add(sev, "cert", "livemotion.crt.orig", det, "Install-SCMotion.ps1 -Apply (step 4)")
     rc, out = cert("lmcert", "check")
     R.add({0: "PASS", 9: "WARN"}.get(rc, "FAIL"), "cert", "lmcert check", last(out),
           "py -3 sc_cert_win.py lmcert status; after a game/D-BOX update: lmcert repair (elevated)")
