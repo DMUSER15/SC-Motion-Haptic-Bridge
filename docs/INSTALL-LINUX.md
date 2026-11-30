@@ -196,7 +196,7 @@ Then the install steps (**DONE**, **TODO** = apply will do it, **BLOCKED** = nee
 |---|---|---|
 | 1 | dbox-folder | copies missing files LiveMotionConnector → StarCitizen (never overwrites) |
 | 2 | dbox-config | connector points at 127.0.0.1:61666 / LiveMotionComm (check only) |
-| 3 | dbox-original | `~/livemotion.crt.orig` = D-BOX's original (sha256 `6f5b4b7a…97ad`) |
+| 3 | dbox-original | `~/livemotion.crt.orig` = D-BOX's original (sha256 `6f5b4b7a…97ad`); `DONE not needed` when the prefix has no D-BOX original at all (newer HaptiSync) |
 | 4 | cert-pair | creates `~/lm.crt` + `~/lm.key` **only if both are missing** (RSA 4096, CN/SAN LiveMotionComm, CA:TRUE, 10 years) |
 | 5 | scripts | links only the files needed to run into your home folder: `sc_start.py`, `SC_Motion_Server.py` with its `motion_desc.bin`, the bridge `lm_simhub4t.py` with `lm_simhub4.py`, `lm_simhub3.py`, `sc_fx.py` (and `lm_simhub3t.py`, the 9-field bridge), `sc_lmcert.py`, `sc_certswap.py`, `sc_haptics_install.py`, `sc_motion_clean.py`, the plugin source and `effects.json` |
 | 6 | footprint | `sc_lmcert.py repair`: creates missing copies (and connector files from the vault), then your certificate in every copy, backups first |
@@ -282,6 +282,7 @@ Everything moved goes to `~/sc_motion_clean_backup/<time>/` with a `manifest.jso
 | Symptom | Check |
 |---|---|
 | `certificate check FAILED` at start | answer **r** (repair), or `python3 ~/sc_lmcert.py status` and `python3 ~/sc_lmcert.py repair` with the game closed |
+| `sc_lmcert.py check`: `copy missing` for both copies on a fresh HaptiSync install; verifier `~/livemotion.crt.orig` FAIL (older versions) | newer HaptiSync ships no `livemotion.crt`, so there is no original to keep; `python3 ~/sc_lmcert.py repair` creates both copies from `~/lm.crt` (step 3 says `not needed`, the verifier line is INFO) |
 | installer plan shows `6 footprint TODO` after an update | the line names each copy the connector reads (`custom`, `D-BOX original`, `missing`); `python3 setup/linux/sc_motion_install.py apply` (or `python3 ~/sc_lmcert.py repair`) restores them |
 | `connector folder missing` after a LUG-Helper reinstall | `python3 ~/sc_lmcert.py repair` rebuilds it from the vault (saved automatically after the first successful repair; `python3 ~/sc_lmcert.py vault status`) |
 | something failed and you want the details | `python3 ~/scm_errlog.py list`, then `python3 ~/scm_errlog.py show 1`: a plain-English log of each run that had an error or a crash (the 5 newest; your home folder is written as `~`, so you can share it as it is) |

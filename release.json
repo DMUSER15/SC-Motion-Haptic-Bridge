@@ -1,6 +1,6 @@
 {
  "contract": 1,
- "date": "2026-11-22",
+ "date": "2026-11-30",
  "files": {
   ".gitattributes": {
    "role": "doc",
@@ -16,7 +16,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "436da99fe25e9bb5a8ba32fd3e69868f44a03eab1a3506553a07fd2f8f61179a"
+   "sha256": "173b8344a77943fb6cbacbaba7ca3507d294fbda2b3d368efe7c0e92b2fa3ad2"
   },
   "LICENSE": {
    "role": "doc",
@@ -56,11 +56,11 @@
   },
   "docs/INSTALL-LINUX.md": {
    "role": "doc",
-   "sha256": "e03453c69a4473fabe53e7cef487fb149b06dc1105fd523ea706a4b044da786e"
+   "sha256": "dfa50857879e2392563b5d98faf33908c6bce637ea1c56cb82940d6e2e99bf51"
   },
   "docs/INSTALL-WINDOWS.md": {
    "role": "doc",
-   "sha256": "2ee510907e2c3ee7871d115bc0f3862a29756b5b4843e9c75db0d6185ac78357"
+   "sha256": "155c192e9175644d26d3ee9de479908e91181f8a6d84266875ed30b53f59b86f"
   },
   "docs/THANOS-LINUX.md": {
    "role": "doc",
@@ -72,7 +72,7 @@
   },
   "docs/VERIFY.md": {
    "role": "doc",
-   "sha256": "3eb5dde3caaf25a2f595124ee98155fe61ffc4e32a2dcca7819db8a07c961465"
+   "sha256": "b5c4af297bf012acbbb850f6f40c7bb116e7dc8c89b3f86c253e2b22309eb83b"
   },
   "gui/panels.json": {
    "role": "setup",
@@ -204,7 +204,7 @@
   },
   "scripts/sc_lmcert.py": {
    "role": "runtime",
-   "sha256": "9402150fbc048194715d5bdf64adc79ca2f3ec9eac2ee0d081808a4fcc6bb546"
+   "sha256": "29028b4f7854e9fe068e7d36818023b5ca556a400ddef13839bdf2f00ac72fab"
   },
   "scripts/sc_motion_clean.py": {
    "role": "runtime",
@@ -232,7 +232,7 @@
   },
   "setup/common/scm_common.py": {
    "role": "setup",
-   "sha256": "ac12f46e5d39c404d5a8479a2ca2f5270a3d68516f8d8392807d297abf729579"
+   "sha256": "eb42ec3b5d3419d091b616adaae59f62e1346ba3b1c2dba7a5a99fdde9361782"
   },
   "setup/common/scm_motion_hw.py": {
    "role": "setup",
@@ -280,11 +280,11 @@
   },
   "setup/linux/sc_motion_install.py": {
    "role": "setup",
-   "sha256": "ccddecfbf06ff9da0ff9258024b3bd5783eb97b9b4dc9764f28d4e3529aa7771"
+   "sha256": "f1b1f415caae56f46d55459b9efe0427f8871b3fd8007a570c10d377162c1ed9"
   },
   "setup/linux/sc_motion_verify.py": {
    "role": "setup",
-   "sha256": "f9dafcacd5122de9b2d0b2493703d9dc7fa7cbba494766d346587343dda3d17a"
+   "sha256": "a66c8e0fe6dff955b0259b5964113b705a86597cbb5cb4fbd434ad3b50129589"
   },
   "setup/linux/scm_linux.py": {
    "role": "setup",
@@ -308,7 +308,7 @@
   },
   "setup/windows/sc_install_win.py": {
    "role": "setup",
-   "sha256": "a77fee015e75a3b0546b08aa9c095782e0afaabc00d81ae6ee788811fa05b663"
+   "sha256": "7d3b54e53e7adc2ea0946c9d9d06a6fcd385b854ae08b433677257b16a53cc83"
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
@@ -316,7 +316,7 @@
   },
   "setup/windows/sc_verify_win.py": {
    "role": "setup",
-   "sha256": "9b88d7ad17c5e09c0a16be7f2e8edd32172c11a4bb28038164d462ee7d084501"
+   "sha256": "4c9a0cde5ffe7cec1c0dbb7a808c2e8f325650f8168e095abbf5de4a04826da3"
   },
   "setup/windows/winlocate.py": {
    "role": "setup",
@@ -357,6 +357,6 @@
  },
  "motion_values_changed": false,
  "name": "SC-Motion-Haptic-Bridge",
- "tag": "v0.2.2-alpha",
- "version": "0.2.2-alpha"
+ "tag": "v0.2.2-alpha.1",
+ "version": "0.2.2-alpha.1"
 }

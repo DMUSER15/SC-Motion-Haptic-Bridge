@@ -32,7 +32,7 @@ Together they cover the whole chain except SimHub's own motion output to the rig
 | dbox | connector config | 127.0.0.1, 61666, LiveMotionComm | compare with the LiveMotionConnector copy |
 | dbox | livemotion.crt copies (INFO) | normally: all D-BOX original except the game's copy = `lm.crt` | `sc_lmcert.py status` |
 | dbox | connector log (game side) | the D-BOX connector's own log has no TLS or connection errors | see `--last-session` |
-| cert | livemotion.crt.orig | backup of D-BOX's original exists | installer step 6 |
+| cert | livemotion.crt.orig | backup of D-BOX's original exists (INFO, not FAIL, when the PC has no D-BOX original at all: newer HaptiSync) | installer step 3 (Linux) / 4 (Windows) |
 | cert | sc_lmcert.py check | the StarCitizen and LiveMotionConnector copies = `lm.crt`, key matches, ≥ 30 days left (WARN under 30) | `sc_lmcert.py repair` after a patch; `new` + `activate` to renew |
 | cert | motion_desc.bin | the schema the capture server loads parses and equals the repository copy | installer step 5; `python3 tools/motion_schema.py check` |
 | simhub | prefix, wine, SimHubWPF.exe | SimHub installed where `sc_start.py` looks | linux-simracing-utils (§4) |

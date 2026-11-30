@@ -193,13 +193,9 @@ def s_port():
 
 
 def s_orig():
-    if os.path.isfile(ORIG):
-        if C.sha256(ORIG) == C.DBOX_ORIG_SHA:
-            return "DONE", "livemotion.crt.orig is the known D-BOX original"
-        return "BLOCKED", "livemotion.crt.orig is not the known D-BOX original (set SC_CERT_ORIG_SHA after checking)"
-    if C.original_available(DRIVE, ORIG):
-        return "TODO", "copy D-BOX's original livemotion.crt to %s" % ORIG
-    return "BLOCKED", "no livemotion.crt matches the known D-BOX original (other HaptiSync version?)"
+    # C1 (2026-11-30): newer HaptiSync ships no livemotion.crt -> "not needed", not BLOCKED
+    # (BLOCKED here also blocked step 7, so the copies were never created).
+    return C.original_step(DRIVE, ORIG)
 
 
 def s_pair():

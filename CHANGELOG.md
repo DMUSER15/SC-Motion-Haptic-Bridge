@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2-alpha.1
+
+Hotfix for 0.2.2-alpha: only the certificate change below; nothing on the motion path changed.
+
+### Certificate repair on PCs without D-BOX's original certificate
+- Newer HaptiSync installs contain no `livemotion.crt` at all. The certificate check then reported both copies missing, and **repair** refused with "livemotion.crt.orig missing or not the known D-BOX original", so motion could not start (found by a Windows tester). `sc_lmcert.py` 1.4: `repair`, `footprint all` and `vault save` no longer need a saved original; repair creates every copy from your `lm.crt`. When a copy in the prefix still is D-BOX's original, it is saved as `livemotion.crt.orig` first (it is only needed to go back to D-BOX's own Motion Engine). `footprint minimal` still needs it and says so.
+- Installers (Linux step 3, Windows step 4) show `not needed` instead of BLOCKED when there is no original, so the footprint step runs and creates the copies; the verifiers show the `livemotion.crt.orig` line as INFO in that case. `status` names where the original is (saved / in the prefix / none).
+
 ## 0.2.2-alpha
 
 ### Control window: install and update the MFD add-on

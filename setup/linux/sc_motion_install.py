@@ -157,17 +157,10 @@ def s_config(c):
 
 
 def s_orig(c):
-    if os.path.isfile(ORIG):
-        if C.sha256(ORIG) == C.DBOX_ORIG_SHA:
-            return "DONE", "~/livemotion.crt.orig is the known D-BOX original"
-        return "BLOCKED", ("~/livemotion.crt.orig is not the known D-BOX original (another D-BOX "
-                           "version?). Check it, then set SC_CERT_ORIG_SHA to its sha256")
-    if not c.dc:
+    # C1 (2026-11-30): no original anywhere is "not needed", not BLOCKED (it blocked the footprint step).
+    if not os.path.isfile(ORIG) and not c.dc:
         return "BLOCKED", "needs D2"
-    if C.original_available(c.dc, ORIG):
-        return "TODO", "copy D-BOX's original livemotion.crt from the prefix to ~/livemotion.crt.orig"
-    return "BLOCKED", ("no livemotion.crt in the prefix matches the known D-BOX original sha256 "
-                       "(different HaptiSync version, or all copies already replaced)")
+    return C.original_step(c.dc, ORIG)
 
 
 def a_orig(c):

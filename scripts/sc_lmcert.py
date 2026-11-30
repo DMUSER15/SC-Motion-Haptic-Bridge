@@ -44,10 +44,17 @@ repair (1.3): never overwrites a D-BOX file other than livemotion.crt; refuses w
      StarCitizen.exe runs; prints one line per copy the connector may read (custom /
      D-BOX original / missing / folder missing) and a record of created files in
      ~/sc_certswap_backup/<time>_repair_restore/manifest.json.
+D-BOX original (1.4): repair, footprint all and vault save no longer need ~/livemotion.crt.orig.
+     Newer HaptiSync installs ship no livemotion.crt at all (Windows tester, 2026-11-30), so
+     there is no original to keep; repair then creates every copy from ~/lm.crt. When a copy in
+     the prefix still is D-BOX's original and ~/livemotion.crt.orig is missing, repair /
+     footprint / vault save first save it there (only then can you go back to D-BOX's Motion
+     Engine). footprint minimal and sc_certswap.py original still need it.
 vault: ~/.local/share/sc-motion/connector (Windows %LOCALAPPDATA%\\sc-motion\\connector;
      env SC_LMCERT_VAULT). save is read-only in the prefix and needs the connector DLL (not
      0 bytes) and LiveMotionConnector.config; every livemotion.crt is stored as D-BOX's
-     original. An older vault is kept as connector.prev_<time>. Never in git.
+     original, or left out when no original is saved (repair rebuilds those copies from
+     ~/lm.crt). An older vault is kept as connector.prev_<time>. Never in git.
 Exit codes: 0 ok, 1 usage, 2 game running, 3 bad/missing input, 4 no copies,
 5 unknown copy content, 6 verify failed, 7 capture server running, 8 selftest FAIL,
 9 check WARN, 10 check FAIL, 11 no permission to write (Windows: needs an administrator
@@ -60,7 +67,7 @@ import json, os, shutil, socket, ssl, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sc_certswap as cs  # noqa: E402  (unchanged companion)
 
-VERSION = "1.3"
+VERSION = "1.4"
 HOME = os.environ.get("SC_LMCERT_HOME", os.path.expanduser("~"))
 CRT = os.path.join(HOME, "lm.crt")
 KEY = os.path.join(HOME, "lm.key")
@@ -227,6 +234,40 @@ def short_state(s):
     return {"custom (~/lm.crt)": "custom"}.get(s, s)
 
 
+NO_ORIGINAL = ("newer HaptiSync installs ship no livemotion.crt; not needed: motion uses ~/lm.crt; "
+               "going back to D-BOX's own Motion Engine means reinstalling HaptiSync")
+
+
+def original_ok():
+    return os.path.isfile(cs.ORIG) and cs.sha(cs.ORIG) == cs.ORIG_SHA
+
+
+def original_line():
+    """One line for status: is D-BOX's original saved, still in the prefix, or nowhere."""
+    if os.path.isfile(cs.ORIG):
+        return ("saved (%s)" % cs.ORIG) if original_ok() else ("%s is NOT the known D-BOX original" % cs.ORIG)
+    if any(cs.sha(p) == cs.ORIG_SHA for p in cs.find_copies()):
+        return "in the prefix, not saved yet (repair saves it to %s)" % cs.ORIG
+    return "none on this PC - " + NO_ORIGINAL
+
+
+def capture_original():
+    """Save D-BOX's original as ~/livemotion.crt.orig when it is missing there but a copy in the prefix
+    still is the original (read-only in the prefix). -> message, or '' when nothing was saved."""
+    if os.path.isfile(cs.ORIG):
+        return ""
+    for p in cs.find_copies():
+        if cs.sha(p) != cs.ORIG_SHA:
+            continue
+        tmp = cs.ORIG + ".sc_tmp"
+        shutil.copyfile(p, tmp)
+        if cs.sha(tmp) == cs.ORIG_SHA:
+            os.replace(tmp, cs.ORIG)
+            return "D-BOX original saved: %s (from %s)" % (cs.ORIG, cs.rel(p))
+        os.remove(tmp)
+    return ""
+
+
 # ---------------------------------------------------------------- vault
 def _vault_skip(name):
     return name.startswith(".") or name.lower().endswith(".log")
@@ -297,9 +338,11 @@ def cmd_vault_save(quiet=False):
     if probs:
         say("REFUSED: the connector in %s cannot be saved: %s" % (cs.DRIVE_C, "; ".join(probs)))
         return 3
-    if not os.path.isfile(cs.ORIG) or cs.sha(cs.ORIG) != cs.ORIG_SHA:
-        say("REFUSED: %s missing or not the known D-BOX original (every livemotion.crt is stored as it)." % cs.ORIG)
-        return 3
+    got = capture_original()
+    if got:
+        say(got)
+    keep_crt = original_ok()      # 1.4: without a saved original the certificates are left out
+    skipped = 0
     parent = os.path.dirname(VAULT.rstrip("/\\"))
     os.makedirs(parent, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -317,6 +360,9 @@ def cmd_vault_save(quiet=False):
                         continue
                     sp = os.path.join(root, n)
                     if os.path.islink(sp) or not os.path.isfile(sp):
+                        continue
+                    if n.lower() == "livemotion.crt" and not keep_crt:
+                        skipped += 1
                         continue
                     rel = os.path.relpath(sp, cs.DRIVE_C).replace("\\", "/")
                     dp = os.path.join(tmp, rel)
@@ -340,6 +386,8 @@ def cmd_vault_save(quiet=False):
         say("FAILED: vault save: %s" % e)
         return 6
     say("vault saved: %s (%d files)%s" % (VAULT, len(files), ("; previous vault kept as " + old) if old else ""))
+    if skipped:
+        say("  livemotion.crt not stored (%d): no D-BOX original saved; repair rebuilds those copies from ~/lm.crt" % skipped)
     say("RESULT: vault saved")
     return 0
 
@@ -416,6 +464,7 @@ def cmd_status():
     for p, s in read_states(custom_sha):
         if s in ("missing", "folder missing"):
             print("    [%s] %s  <- may be read by the connector; repair restores it" % (s.upper(), cs.rel(p)))
+    print("  D-BOX original: %s" % original_line())
     print("  vault: %s" % ("OK (%s)" % VAULT if not vault_problems() else "; ".join(vault_problems())))
     st = newest("new_")
     pv = newest("prev_")
@@ -663,11 +712,18 @@ def cmd_footprint(mode, result="RESULT"):
     if g:
         print("REFUSED: StarCitizen.exe is running (pids %s)." % ",".join(g))
         return 2
-    if not os.path.isfile(cs.ORIG) or cs.sha(cs.ORIG) != cs.ORIG_SHA:
-        print("REFUSED: %s missing or not the known D-BOX original." % cs.ORIG)
-        return 3
     if not os.path.isfile(CRT):
         print("REFUSED: %s missing." % CRT)
+        return 3
+    got = capture_original()          # before any copy is replaced
+    if got:
+        print("  " + got)
+    if mode == "minimal" and not original_ok():
+        if os.path.isfile(cs.ORIG):
+            print("REFUSED: %s is not the known D-BOX original." % cs.ORIG)
+        else:
+            print("REFUSED: no D-BOX original saved on this PC (%s); footprint minimal puts it into every copy "
+                  "but the game's, so it needs it. footprint all does not." % cs.ORIG)
         return 3
     csha = cs.sha(CRT)
     states = prefix_states(csha)
@@ -714,9 +770,13 @@ def cmd_repair():
     if not os.path.isfile(CRT):
         print("REFUSED: %s missing." % CRT)
         return 3
-    if not os.path.isfile(cs.ORIG) or cs.sha(cs.ORIG) != cs.ORIG_SHA:
-        print("REFUSED: %s missing or not the known D-BOX original." % cs.ORIG)
+    if os.path.isfile(cs.ORIG) and not original_ok():
+        print("REFUSED: %s is not the known D-BOX original (another D-BOX version?). Check it; "
+              "move it away to repair without it." % cs.ORIG)
         return 3
+    got = capture_original()          # 1.4: no saved original is fine (newer HaptiSync ships none)
+    if got:
+        print("  " + got)
     csha = cs.sha(CRT)
     before = dict(read_states(csha))
     record = []
