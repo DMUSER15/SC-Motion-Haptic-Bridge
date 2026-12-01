@@ -165,11 +165,26 @@ def channel_title(ch):
 
 
 # ----------------------------------------------------------------------------- network
-def ssl_context():
-    """Windows: the system certificate store (Python's default). Linux: the distribution's CA
-    bundle, because a frozen program's own OpenSSL may not know where it is."""
+def ssl_context(kind="best"):
+    """Windows, kind "best": truststore (bundled), which checks certificates through Windows
+    itself. Needed on a fresh Windows: Python's own reading of the store sees only the few roots
+    Windows ships with (21 in a clean Windows 11 VM) and misses the ones Windows fetched later on
+    demand (GitHub's USERTrust / DigiCert G2 roots, even after a browser visit) ->
+    CERTIFICATE_VERIFY_FAILED. kind "bundle": the certifi list bundled with the program.
+    Linux: the distribution's CA bundle, because a frozen program's own OpenSSL may not know where
+    it is; certifi when there is none."""
     if IS_WIN:
-        return ssl.create_default_context()
+        if kind == "best":
+            try:
+                import truststore
+                return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            except Exception:  # noqa: BLE001  not bundled / too old Windows: Python's way
+                return ssl.create_default_context()
+        try:
+            import certifi
+            return ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            return ssl.create_default_context()
     for f in ("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt"):
         if os.path.isfile(f):
             return ssl.create_default_context(cafile=f)
@@ -180,10 +195,32 @@ def ssl_context():
         return ssl.create_default_context()
 
 
+def is_cert_failure(exc):
+    """True for a certificate check failure (directly or wrapped in URLError)."""
+    e = getattr(exc, "reason", exc)
+    return isinstance(e, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(e)
+
+
+def urlopen_checked(req, timeout):
+    """urlopen with the certificate fallback (Windows): truststore -> bundled certifi.
+    A failure that is not a certificate problem is raised at once."""
+    url = req.full_url
+    if not url.startswith("https:"):
+        return urllib.request.urlopen(req, timeout=timeout)
+    last = None
+    for kind in ["best"] + (["bundle"] if IS_WIN else []):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=ssl_context(kind))
+        except Exception as e:  # noqa: BLE001
+            if not is_cert_failure(e):
+                raise
+            last = e
+    raise last
+
+
 def http_get(url, limit=8 << 20, timeout=30, progress=None):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
-    ctx = ssl_context() if url.startswith("https:") else None
-    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+    with urlopen_checked(req, timeout) as r:
         total = int(r.headers.get("Content-Length") or 0)
         buf = io.BytesIO()
         while True:
@@ -681,6 +718,7 @@ DEP_TITLES = {
     "dbox": "D-BOX HaptiSync Center",
     "simhub": "SimHub",
     "descriptor": "Motion data description (part of this program)",
+    "dotnet-sdk": ".NET SDK (builds the SC Haptics plugin for SimHub)",
 }
 STEP_TITLES = {
     "dbox-folder": "Game connector folder",
@@ -699,8 +737,12 @@ STEP_TITLES = {
     "motion-hw": "Motion hardware (optional)",
     "control-window": "Control window",
 }
+# Colours (user decision 2026-12-01): green = done / ready; amber = needs you (a fix button;
+# blocks Next); blue = working now, or queued on the Install page; grey = optional note, never
+# blocks; red = something broke -> the row gets a "Report a problem" button. Nothing red for
+# things the user can fix, and nothing listed on a page that a later page will do.
 STATE_WORDS = {"DONE": "ready", "TODO": "will be set up", "BLOCKED": "needs you", "INFO": "note",
-               "PASS": "ok", "WARN": "warning", "FAIL": "problem", "SKIP": "skipped",
+               "NOTE": "note", "PASS": "ok", "WARN": "check this", "FAIL": "problem", "SKIP": "not run",
                "done": "done", "failed": "failed", "skipped": "not run", "running": "working...",
                "RUNNING": "working...", "off": ""}
 
@@ -714,13 +756,78 @@ def color_for(state):
     s = (state or "").upper()
     if s in ("DONE", "PASS"):
         return "green"
-    if s in ("TODO", "INFO", "RUNNING"):
+    if s in ("TODO", "RUNNING"):
         return "blue"
-    if s in ("WARN", "SKIPPED", "SKIP"):
+    if s in ("BLOCKED", "WARN"):
         return "amber"
-    if s in ("BLOCKED", "FAIL", "FAILED"):
+    if s in ("FAIL", "FAILED"):
         return "red"
-    return "off"
+    return "off"          # INFO, NOTE, SKIP, SKIPPED, off: grey
+
+
+GAME_CHANNELS = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
+
+
+def location_needs_you(loc):
+    """A location row the user must settle before the install (amber). The game build never does:
+    it is only used for checks."""
+    return loc.get("kind") != "live_dir" and not loc.get("path")
+
+
+def game_build_text(loc):
+    """Plain text for the Star Citizen game build row (any channel; a note, never required)."""
+    path = loc.get("path")
+    if path:
+        ch = os.path.basename(os.path.normpath(path)).upper()
+        others = [os.path.basename(os.path.normpath(c["path"])).upper() for c in loc.get("candidates") or []
+                  if os.path.normcase(c["path"]) != os.path.normcase(path)]
+        return "%s: %s%s" % (ch, path, ("  (also %s)" % ", ".join(others)) if others else "")
+    return ("No Star Citizen build found yet (%s). Not needed for the setup: install one in the RSI Launcher "
+            "before you play." % ", ".join(GAME_CHANNELS))
+
+
+def step_needs_you(row):
+    """An install step the user must settle before the install (e.g. "SimHub is running": it has a
+    fix button). A step that only waits for an earlier step of the install (no fix) is the Install
+    page's business and is not listed on Checks."""
+    return row.get("group") == "step" and row.get("state") == "BLOCKED" and bool(row.get("fixes"))
+
+
+def checks_ready(events):
+    """Checks page -> Install allowed: every dependency ready, no install step waiting for the user
+    (e.g. SimHub open), every required location known."""
+    rows = [e for e in events if e.get("ev") == "row"]
+    deps = [e for e in rows if e.get("group") == "dep"]
+    if not deps or any(e.get("state") != "DONE" for e in deps):
+        return False
+    if any(step_needs_you(e) for e in rows):
+        return False
+    return not any(location_needs_you(e) for e in events if e.get("ev") == "location")
+
+
+def apply_state(result):
+    """Installer apply result word -> row state."""
+    return {"running": "RUNNING", "done": "DONE", "failed": "FAIL", "skipped": "SKIP"}.get(result, result)
+
+
+def install_row_state(row, applied):
+    """(state, detail, output, fixes) of one install step after apply: row = the plan's final row for
+    the step, applied = its apply event (or None when it did not run now).
+      failed while running   -> FAIL (red: something broke; Report a problem)
+      not run (a step it needs failed) -> SKIP (grey; the failed step is the red one)
+      waits for the user     -> BLOCKED (amber, with its fix buttons)
+      left TODO after apply  -> FAIL (it should have run)
+      done / not chosen      -> DONE / INFO"""
+    if applied and applied.get("result") == "failed":
+        return "FAIL", applied.get("detail", ""), applied.get("output"), applied.get("fixes") or []
+    if applied and applied.get("result") == "skipped":
+        return "SKIP", applied.get("detail", "") or "not run: a step it needs did not work", None, []
+    st = row.get("state")
+    if st == "BLOCKED":
+        return "BLOCKED", row.get("detail", ""), None, row.get("fixes") or []
+    if st == "TODO":
+        return "FAIL", "still not done after the install: %s" % row.get("detail", ""), None, row.get("fixes") or []
+    return st, row.get("detail", ""), None, []
 
 
 # ----------------------------------------------------------------------------- log and report

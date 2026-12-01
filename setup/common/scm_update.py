@@ -85,9 +85,55 @@ def parse_version(text):
 
 
 # ----------------------------------------------------------------------------- network
+def _cert_failure(exc):
+    e = getattr(exc, "reason", exc)
+    return "CERTIFICATE_VERIFY_FAILED" in str(e) or type(e).__name__ == "SSLCertVerificationError"
+
+
+def _fallback_contexts():
+    """Windows certificate fallbacks, best first: truststore (Windows checks the certificate
+    itself; Python's own store reading misses roots a fresh Windows fetched on demand), then the
+    certifi list. Both also come with every pip (pip._vendor), so nothing extra is installed."""
+    import ssl
+    out = []
+    for name in ("truststore", "pip._vendor.truststore"):
+        try:
+            mod = __import__(name, fromlist=["SSLContext"])
+            out.append(lambda m=mod: m.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+            break
+        except Exception:  # noqa: BLE001
+            pass
+    for name in ("certifi", "pip._vendor.certifi"):
+        try:
+            mod = __import__(name, fromlist=["where"])
+            out.append(lambda m=mod: ssl.create_default_context(cafile=m.where()))
+            break
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def _open(req, timeout):
+    """urlopen; on Windows a certificate failure is retried with the fallbacks above."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        if os.name != "nt" or not req.full_url.startswith("https:") or not _cert_failure(e):
+            raise
+        last = e
+    for make in _fallback_contexts():
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=make())
+        except Exception as e:  # noqa: BLE001
+            if not _cert_failure(e):
+                raise
+            last = e
+    raise last
+
+
 def _get(url, timeout=None, limit=MAX_FILE):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout or TIMEOUT) as r:
+    with _open(req, timeout or TIMEOUT) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise ValueError("response larger than %d bytes: %s" % (limit, url))

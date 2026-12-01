@@ -253,6 +253,20 @@ def connector_config_check(folder):
     return True, "ReceiverIpAddress 127.0.0.1, ReceiverPort 61666, CertificateCommonName LiveMotionComm"
 
 
+def dotnet_sdks(dotnet_exe, timeout=30):
+    """Installed .NET SDK versions (["8.0.416", ...]) of a dotnet executable, [] when it is only a
+    runtime host. Found 2026-12-01 in a clean Windows VM: SimHub's .NET runtime brings dotnet.exe
+    without any SDK -> "dotnet build" failed with "No .NET SDKs were found"."""
+    if not dotnet_exe:
+        return []
+    try:
+        r = subprocess.run([dotnet_exe, "--list-sdks"], capture_output=True, text=True, timeout=timeout,
+                           env=dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1"))
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [ln.split()[0] for ln in (r.stdout or "").splitlines() if ln.strip() and ln.strip()[0].isdigit()]
+
+
 def find_openssl():
     p = shutil.which("openssl")
     if p:

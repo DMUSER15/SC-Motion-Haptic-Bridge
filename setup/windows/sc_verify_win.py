@@ -33,7 +33,7 @@ _CFG = WL.load()
 SIMHUB_DIR = os.environ.get("SC_SIMHUB_DIR") or _CFG.get("simhub_dir") or os.path.join(PF86, "SimHub")
 RSI = os.environ.get("SC_RSI_LAUNCHER") or _CFG.get("rsi_launcher") or os.path.join(
     PF, "Roberts Space Industries", "RSI Launcher", "RSI Launcher.exe")
-LIVE = os.environ.get("SC_LIVE_DIR") or _CFG.get("live_dir") or os.path.join(PF, "Roberts Space Industries", "StarCitizen", "LIVE")
+LIVE = WL.choose("live_dir")[0]     # any channel (LIVE, PTU, ...); None when no build is installed
 CRT, KEY = os.path.join(H, "lm.crt"), os.path.join(H, "lm.key")
 ORIG = os.path.join(H, "livemotion.crt.orig")
 VERIFY_DIR = os.path.join(H, "lm_capture", "verify")
@@ -83,9 +83,13 @@ def main(argv):
             R.add("INFO", "locate", "%s copies" % WL.KINDS[kind]["title"], "; ".join(x["path"] for x in c))
     R.add("PASS" if os.path.isfile(RSI) else "FAIL", "game", "RSI Launcher", RSI,
           "Install-SCMotion.ps1 -Apply (assigns it), or set SC_RSI_LAUNCHER")
-    exe = os.path.join(LIVE, "Bin64", "StarCitizen.exe")
-    R.add("PASS" if os.path.isfile(exe) else "WARN", "game", "Star Citizen LIVE", exe,
-          "install LIVE, or set SC_LIVE_DIR to your library's LIVE folder")
+    if LIVE:
+        R.add("PASS", "game", "Star Citizen game build", "%s %s" % (WL.channel_of(LIVE), os.path.join(LIVE, "Bin64", "StarCitizen.exe")))
+    else:
+        R.add("WARN", "game", "Star Citizen game build",
+              "none found (%s)" % ", ".join(WL.CHANNELS),
+              "not needed for the setup; install a build in the RSI Launcher before you play "
+              "(another library folder: set SC_LIVE_DIR to its LIVE / PTU folder)")
     # dbox
     ok, det = C.connector_state(DRIVE)
     R.add("PASS" if ok else "FAIL", "dbox", "HaptiSync connector installed", det,

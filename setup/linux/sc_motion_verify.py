@@ -135,9 +135,10 @@ def sec_game(R):
     ok = wp and os.path.exists(os.path.join(wp, "wineserver"))
     R.add("PASS" if ok else "WARN", "game", "sc-launch.sh runner", wp or "wine_path not found",
           "LUG-Helper: re-select the runner (sc_start.py needs wineserver for auto-close)")
-    exe = os.path.join(gp, L.LIVE_REL, "Bin64", "StarCitizen.exe")
-    R.add("PASS" if os.path.isfile(exe) else "WARN", "game", "Star Citizen LIVE installed",
-          "yes" if os.path.isfile(exe) else "StarCitizen.exe not found", "install LIVE in the RSI Launcher")
+    builds = L.game_builds(gp)
+    R.add("PASS" if builds else "WARN", "game", "Star Citizen game build",
+          ", ".join(ch for ch, _ in builds) if builds else "none found (%s)" % ", ".join(L.CHANNELS),
+          "not needed for the setup; install a build in the RSI Launcher before you play")
     env = L.script_env(gp, L.simhub_dir())
     if env:
         miss = [k for k, v in env.items() if os.environ.get(k) != v]
@@ -177,7 +178,9 @@ def sec_dbox(R, gp):
     if kinds["other"]:
         R.add("WARN", "dbox", "unknown certificate copies", "%d copies are neither" % kinds["other"],
               "python3 ~/sc_lmcert.py status")
-    logp = os.path.join(gp, L.LIVE_REL, "LiveMotionConnector.log")
+    logs = [os.path.join(d, "LiveMotionConnector.log") for _ch, d in L.game_builds(gp)]
+    logs = sorted((x for x in logs if os.path.isfile(x)), key=os.path.getmtime)
+    logp = logs[-1] if logs else ""        # the build played last (LIVE, PTU, ...)
     if os.path.isfile(logp):
         t = open(logp, errors="replace").read().splitlines()[-400:]
         bad = [x for x in t if re.search(r"certificate verify failed|Handshake failed|UNAVAILABLE|error", x, re.I)]

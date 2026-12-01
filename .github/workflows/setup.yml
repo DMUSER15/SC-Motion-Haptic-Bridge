@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Tools
-        run: python -m pip install --upgrade pip pyinstaller PySide6-Essentials
+        run: python -m pip install --upgrade pip pyinstaller PySide6-Essentials truststore certifi
       - name: Channel
         id: ch
         shell: bash

@@ -9,7 +9,7 @@ an old distribution, e.g. Ubuntu 22.04, so it runs on newer ones such as CachyOS
 
 PyInstaller cannot build for another system: the Windows program is built on Windows. GitHub
 Actions does both for every release tag (.github/workflows/setup.yml in the public repository)
-and attaches them to the release. Needs: pip install pyinstaller PySide6-Essentials.
+and attaches them to the release. Needs: pip install pyinstaller PySide6-Essentials truststore certifi.
 
 --channel   the line a FRESH install downloads: release (newest GitHub release, default) or
             branch:<name> (a testing branch, e.g. branch:yawvr-testing). An existing install
@@ -57,7 +57,7 @@ def main(argv):
     try:
         import PyInstaller.__main__ as PI
     except ImportError:
-        print("PyInstaller missing: pip install pyinstaller PySide6-Essentials")
+        print("PyInstaller missing: pip install pyinstaller PySide6-Essentials truststore certifi")
         return 2
     win = os.name == "nt"
     work = tempfile.mkdtemp(prefix="sc-setup-build-")
@@ -71,6 +71,9 @@ def main(argv):
                 "--clean", "--distpath", a.out, "--workpath", os.path.join(work, "build"),
                 "--specpath", work, "--paths", src,
                 "--hidden-import", "wiz_window",
+                # certificates on a fresh Windows: truststore (Windows checks, fetches missing
+                # roots) and certifi (bundled list) - see wiz_core.ssl_context
+                "--hidden-import", "truststore", "--hidden-import", "certifi", "--collect-data", "certifi",
                 "--add-data", "%s%s." % (os.path.join(src, "wiz_runner.py"), sep),
                 "--add-data", "%s%s." % (os.path.join(src, "wiz_channel.json"), sep)]
         for m in EXCLUDE:

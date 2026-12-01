@@ -43,7 +43,9 @@ class Light(QtWidgets.QWidget):
 
 
 class Row(QtWidgets.QFrame):
-    """[light] Title — state word / plain detail / [Fix buttons] [Details]."""
+    """[light] Title — state word / plain detail / [Fix buttons] [Details].
+    A red row (something broke) always gets a "Report a problem" button (on_red, set by the window)."""
+    on_red = None
 
     def __init__(self, title, parent=None):
         super().__init__(parent)
@@ -74,12 +76,21 @@ class Row(QtWidgets.QFrame):
         lay.addLayout(self.buttons, 3, 1, 1, 2)
         lay.setColumnStretch(1, 1)
         self.fix_buttons = []
+        self.report_button = None
         # rows keep their full height (word-wrapped text); the list scrolls instead of squeezing them
         self.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Minimum)
         lay.setSizeConstraint(QtWidgets.QLayout.SetMinimumSize)
 
     def set(self, state, detail="", color=None, output=None):
-        self.light.set(color or W.color_for(state))
+        color = color or W.color_for(state)
+        self.light.set(color)
+        if color == "red" and Row.on_red and self.report_button is None:
+            self.report_button = QtWidgets.QPushButton("Report a problem…")
+            self.report_button.setToolTip("Puts every log into one zip and opens a GitHub issue for it.")
+            self.report_button.clicked.connect(lambda _=False: Row.on_red())
+            self.buttons.addWidget(self.report_button)
+        if self.report_button is not None:
+            self.report_button.setVisible(color == "red")
         self.state.setText(W.STATE_WORDS.get(state, state or ""))
         self.detail.setText(W.redact(detail))
         if output:
@@ -212,6 +223,7 @@ class Setup(QtWidgets.QMainWindow):
             self.pages[name] = (w, lay)
             self.stack.addWidget(w)
             getattr(self, "build_" + name)(lay)
+        Row.on_red = self.report
         self.live_timer = QtCore.QTimer(self)
         self.live_timer.timeout.connect(self.live_poll)
         self.go(0)
@@ -560,8 +572,9 @@ class Setup(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ page: checks
     def build_checks(self, lay):
-        intro = QtWidgets.QLabel("Everything below must be <b>ready</b> before the install can start. "
-                                 "Use the buttons next to a problem; then press <b>Check again</b>.")
+        intro = QtWidgets.QLabel("Only what must be in place <b>before</b> the install. Every row must be "
+                                 "<b>green</b>; an <b>amber</b> row needs you: use its button, then press "
+                                 "<b>Check again</b>. Grey rows are notes. The install steps themselves come on the next page.")
         intro.setWordWrap(True)
         lay.addWidget(intro)
         top = QtWidgets.QHBoxLayout()
@@ -584,8 +597,7 @@ class Setup(QtWidgets.QMainWindow):
         self.run_plan()
 
     def can_leave_checks(self):
-        deps = [e for e in self.plan_events if e.get("ev") == "row" and e.get("group") == "dep"]
-        return bool(deps) and all(e.get("state") == "DONE" for e in deps)
+        return W.checks_ready(self.plan_events)
 
     def run_plan(self):
         if not (self.python and self.program):
@@ -609,36 +621,39 @@ class Setup(QtWidgets.QMainWindow):
             return
         locs = [e for e in events if e.get("ev") == "location"]
         deps = [e for e in rows if e["group"] == "dep"]
-        steps = [e for e in rows if e["group"] == "step"]
-        bad = [e for e in deps if e["state"] != "DONE"]
-        self.check_rows.heading("Needed first" + (" — %d need you" % len(bad) if bad else " — all ready"))
+        # install steps that cannot run yet (e.g. SimHub is open) belong here; the rest of the install
+        # steps are the next page's business and are not listed
+        stuck = [e for e in rows if W.step_needs_you(e)]
+        need = [e for e in deps if e["state"] != "DONE"] + stuck + [l for l in locs if W.location_needs_you(l)]
+        self.check_rows.heading("Needed before the install" + (" — %d need you" % len(need) if need else " — all ready"))
         for e in deps:
             r = self.check_rows.row("dep:" + e["id"], W.title_for(e))
+            r.set(e["state"], e["detail"])
+            self.add_fixes(r, e.get("fixes") or [], self.run_plan)
+        for e in stuck:
+            r = self.check_rows.row("step:" + e["id"], W.title_for(e))
             r.set(e["state"], e["detail"])
             self.add_fixes(r, e.get("fixes") or [], self.run_plan)
         if locs:
             self.check_rows.heading("Where things are")
             for loc in locs:
                 self.location_row(loc)
-        self.check_rows.heading("What the install will do")
-        for e in steps:
-            r = self.check_rows.row("step:" + e["id"], W.title_for(e))
-            r.set(e["state"], e["detail"])
-            if e["state"] == "BLOCKED":
-                self.add_fixes(r, e.get("fixes") or [], self.run_plan)
-        self.say("All needed parts are ready: press Install." if not bad else
-                 "%d part(s) need you before the install can start." % len(bad))
+        todo = len([e for e in rows if e["group"] == "step" and e["state"] == "TODO"])
+        self.say(("Everything needed is ready. Press Install: %d step(s) will be set up." % todo) if not need else
+                 "%d row(s) need you before the install can start (amber)." % len(need))
 
     def location_row(self, loc):
         kind = loc.get("kind")
         r = self.check_rows.row("loc:" + kind, loc.get("title") or kind)
         cands = loc.get("candidates") or []
-        if loc.get("path"):
+        if kind == "live_dir":       # the game build: a note, never needed for the setup
+            r.set("DONE" if loc.get("path") else "INFO", W.game_build_text(loc))
+        elif loc.get("path"):
             r.set("DONE", "%s (%s)" % (loc["path"], loc.get("how") or ""))
         elif cands:
             r.set("BLOCKED", "Several found: choose one.")
         else:
-            r.set("BLOCKED" if kind != "live_dir" else "INFO", loc.get("problem") or "not found")
+            r.set("BLOCKED", loc.get("problem") or "not found")
         if kind == "simhub_dir" and not W.IS_WIN:
             return      # Linux: sc_start.py always uses ~/linux-simracing-utils (not a choice)
         if len(cands) > 1 or (cands and not loc.get("path")):
@@ -745,7 +760,9 @@ class Setup(QtWidgets.QMainWindow):
 
     # ------------------------------------------------------------------ page: install
     def build_install(self, lay):
-        self.install_intro = QtWidgets.QLabel("Installing. Every step is listed; a step that fails does not hide the others.")
+        self.install_intro = QtWidgets.QLabel("Installing. Each step turns <b>green</b> when it is done. "
+                                              "<b>Amber</b> needs you (use its button, then <b>Run the install again</b>); "
+                                              "<b>red</b> means something broke: press its <b>Report a problem</b> button.")
         self.install_intro.setWordWrap(True)
         lay.addWidget(self.install_intro)
         top = QtWidgets.QHBoxLayout()
@@ -763,7 +780,7 @@ class Setup(QtWidgets.QMainWindow):
             self.run_apply()
 
     def can_leave_install(self):
-        return self.installed_once
+        return self.installed_once and not self.failed_summary
 
     def run_apply(self):
         argv = W.installer_argv(self.python, self.program["root"], "apply", self.choices)
@@ -774,12 +791,12 @@ class Setup(QtWidgets.QMainWindow):
         def on_event(e):
             if e.get("ev") == "apply":
                 r = self.install_rows.row("step:" + e["id"], W.title_for(e))
-                r.set(e["result"], e.get("detail", ""), output=e.get("output"))
+                r.set(W.apply_state(e["result"]), e.get("detail", ""), output=e.get("output"))
                 r.clear_fixes()
                 if e["result"] == "failed":
                     self.add_fixes(r, e.get("fixes") or [], self.run_apply)
             elif e.get("ev") == "refused":
-                self.install_rows.row("refused", "Install refused").set("FAIL", "Star Citizen is running. Quit the game, then run the install again.")
+                self.install_rows.row("refused", "Star Citizen is running").set("BLOCKED", "Quit the game, then press Run the install again.")
         self.work("Installing", lambda: self.run_engine(argv, on_event), self.apply_done)
 
     def apply_done(self, res):
@@ -791,43 +808,40 @@ class Setup(QtWidgets.QMainWindow):
         self.apply_events = events
         self.install_rows.clear()
         applied = {e["id"]: e for e in events if e.get("ev") == "apply" and e.get("result") != "running"}
-        final = [e for e in events if e.get("ev") == "row"]   # the plan apply prints at its end
-        open_rows = []
-        def is_open(e):
-            ap = applied.get(e["id"]) if e.get("group") == "step" else None
-            return e["state"] in ("BLOCKED", "TODO") or (ap is not None and ap["result"] != "done")
-        final = sorted(final, key=lambda e: (not is_open(e), e.get("group") != "dep"))
-        self.install_rows.heading("State after the install (open steps first)")
+        final = [e for e in events if e.get("ev") == "row" and e.get("group") == "step"]  # plan printed at the end
+        open_rows, failed = [], 0
+        rank = {"FAIL": 0, "BLOCKED": 1}          # broken first, then needs-you, then the rest in step order
+        final.sort(key=lambda e: rank.get(W.install_row_state(e, applied.get(e["id"]))[0], 2))
         for e in final:
-            if e.get("group") != "step":
-                if e["state"] != "DONE":
-                    r = self.install_rows.row("dep:" + e["id"], W.title_for(e))
-                    r.set(e["state"], e["detail"])
-                    open_rows.append((W.title_for(e), e["detail"]))
-                continue
-            key = "step:" + e["id"]
-            r = self.install_rows.row(key, W.title_for(e))
             ap = applied.get(e["id"])
-            if ap and ap["result"] != "done":
-                r.set(ap["result"], ap.get("detail", ""), output=ap.get("output"))
-                r.clear_fixes()
-                self.add_fixes(r, ap.get("fixes") or [], self.run_apply)
-            else:
-                r.set(e["state"], e["detail"])
-                r.clear_fixes()
-                if e["state"] in ("BLOCKED", "TODO"):
-                    self.add_fixes(r, e.get("fixes") or [], self.run_apply)
-            if e["state"] in ("BLOCKED", "TODO") or (ap and ap["result"] != "done"):
-                open_rows.append((W.title_for(e), (ap or e).get("detail", "")))
+            state, detail, out, fixes = W.install_row_state(e, ap)
+            r = self.install_rows.row("step:" + e["id"], W.title_for(e))
+            r.set(state, detail, output=out)
+            r.clear_fixes()
+            if state in ("BLOCKED", "FAIL"):
+                self.add_fixes(r, fixes, self.run_apply)
+                open_rows.append((W.title_for(e), detail))
+                failed += state == "FAIL"
+        deps_open = [e for e in events if e.get("ev") == "row" and e.get("group") == "dep" and e["state"] != "DONE"]
+        for e in deps_open:     # something changed since Checks (e.g. a program was uninstalled)
+            r = self.install_rows.row("dep:" + e["id"], W.title_for(e), top=True)
+            r.set(e["state"], e["detail"])
+            self.add_fixes(r, e.get("fixes") or [], self.run_apply)
+            open_rows.append((W.title_for(e), e["detail"]))
         if not final:
             self.install_rows.row("err", "The install gave no result").set("FAIL", "exit %s" % code, output=lines[-20:])
             open_rows.append(("Install", "no result (exit %s)" % code))
+            failed += 1
         self.failed_summary = open_rows
-        if open_rows:
-            r = self.install_rows.row("summary", "%d step(s) NOT DONE" % len(open_rows), top=True)
-            r.set("FAIL", "; ".join(t for t, _ in open_rows) + ". Use the buttons next to them, then Run the install "
-                  "again. If you are stuck, press Report a problem.")
-            self.say("Install finished with %d open step(s)." % len(open_rows))
+        if failed:
+            r = self.install_rows.row("summary", "%d step(s) failed" % failed, top=True)
+            r.set("FAIL", "Something did not work as it should. Press Report a problem: it collects every log. "
+                  "You can also try Run the install again.")
+            self.say("Install finished: %d step(s) failed." % failed)
+        elif open_rows:
+            r = self.install_rows.row("summary", "%d step(s) need you" % len(open_rows), top=True)
+            r.set("BLOCKED", "Use the buttons next to the amber rows, then press Run the install again.")
+            self.say("Install finished: %d step(s) need you." % len(open_rows))
         else:
             r = self.install_rows.row("summary", "Everything is installed", top=True)
             r.set("DONE", "Next: the verifier checks the whole setup.")
@@ -849,8 +863,12 @@ class Setup(QtWidgets.QMainWindow):
     def enter_verify(self):
         self.run_verify()
 
+    def can_leave_verify(self):
+        return getattr(self, "verify_ok", False)
+
     def run_verify(self):
         argv = W.verifier_argv(self.python, self.program["root"])
+        self.verify_ok = False
         self.verify_rows.clear()
         self.work("Verifying", lambda: self.run_engine(argv), self.verify_done)
 
@@ -868,15 +886,20 @@ class Setup(QtWidgets.QMainWindow):
         if not checks:
             self.verify_rows.row("err", "The verifier gave no answer").set("FAIL", "exit %s" % code, output=lines[-20:])
             return
-        order = {"FAIL": 0, "WARN": 1}
-        r = self.verify_rows.row("verdict", {"PASS": "Everything checks out", "WARN": "Works, with warnings",
-                                             "FAIL": "Problems found"}.get(verdict, "Result"))
-        r.set(verdict or "INFO", "%d checks." % len(checks) + (" Report: %s" % W.redact(rep) if rep else ""))
-        for i, e in enumerate(sorted(checks, key=lambda c: order.get(c["status"], 2))):
+        # PASS green; WARN = a note that does not stop anything (grey); FAIL red (+ Report a problem)
+        order = {"FAIL": 0, "PASS": 1, "WARN": 2}
+        fails = [c for c in checks if c["status"] == "FAIL"]
+        notes = [c for c in checks if c["status"] == "WARN"]
+        r = self.verify_rows.row("verdict", "Problems found" if fails else "Everything checks out")
+        r.set("FAIL" if fails else "DONE", "%d checks%s." % (len(checks), ", %d note(s)" % len(notes) if notes else "")
+              + (" Report: %s" % W.redact(rep) if rep else ""))
+        for i, e in enumerate(sorted(checks, key=lambda c: order.get(c["status"], 3))):
             rr = self.verify_rows.row("c%d" % i, "%s — %s" % (e.get("area", ""), e.get("check", "")))
-            rr.set(e["status"], e.get("detail", "") + (("\nFix: " + e["fix"]) if e.get("fix") and e["status"] in order else ""))
-        self.say({"PASS": "The setup is complete.", "WARN": "The setup works; see the warnings.",
-                  "FAIL": "The verifier found problems (red). Go back to Install, or press Report a problem."}.get(verdict, ""))
+            st = {"WARN": "NOTE"}.get(e["status"], e["status"])
+            rr.set(st, e.get("detail", "") + (("\n" + e["fix"]) if e.get("fix") and e["status"] in ("FAIL", "WARN") else ""))
+        self.verify_ok = not fails and verdict is not None
+        self.say("The verifier found %d problem(s): press Report a problem." % len(fails) if fails else
+                 "The setup is complete." + (" Grey rows are notes." if notes else ""))
 
     # ------------------------------------------------------------------ page: connection test
     def build_connect(self, lay):

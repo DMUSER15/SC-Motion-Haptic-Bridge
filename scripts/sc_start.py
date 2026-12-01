@@ -1016,8 +1016,11 @@ def _taps_module():
         return None
 
 
+_ADDON_SKIP_SAID = set()     # (name, why) already reported by addon_commands() in this process
+
+
 def addon_commands():
-    """[(name, argv)] of the tap "run" commands to start; prints why a tap is not started."""
+    """[(name, argv)] of the tap "run" commands to start; prints why a tap is not started (once per process)."""
     if os.environ.get("SC_START_NO_ADDONS") == "1":
         say("add-ons not started (SC_START_NO_ADDONS=1)")
         return []
@@ -1032,7 +1035,8 @@ def addon_commands():
         argv, why = T.run_command(t, sys.executable)
         if argv:
             out.append((t["name"], argv))
-        elif why:
+        elif why and (t["name"], why) not in _ADDON_SKIP_SAID:
+            _ADDON_SKIP_SAID.add((t["name"], why))
             say("add-on %s: not started (%s); it still gets its telemetry copy on UDP %d" % (t["name"], why, t["port"]))
     return out
 
@@ -1141,9 +1145,14 @@ def check_addons(warned):
     """Report each add-on that stopped by itself (once). -> the updated set of warned names."""
     for proc, name, log in STATE["addons"]:
         if name not in warned and proc.poll() is not None:
-            say("add-on %s has stopped (exit code %s); motion is not affected. Its log: %s" % (name, proc.returncode, log))
-            if EL is not None:
-                EL.child_exit("add-on %s" % name, proc.returncode, log, during="play")
+            note = stop_note_for(proc.pid)
+            if note:     # stopped on purpose by another program (sc_start.py stop, ...): not a fault
+                say("add-on %s was stopped by another program: %s (pid %s); motion is not affected"
+                    % (name, note.get("by") or "unknown", note.get("by_pid")))
+            else:
+                say("add-on %s has stopped (exit code %s); motion is not affected. Its log: %s" % (name, proc.returncode, log))
+                if EL is not None:
+                    EL.child_exit("add-on %s" % name, proc.returncode, log, during="play")
             warned.add(name)
     return warned
 

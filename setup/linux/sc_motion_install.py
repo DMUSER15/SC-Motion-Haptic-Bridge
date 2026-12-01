@@ -22,6 +22,8 @@ at all until every dependency is DONE:
                    copies found elsewhere are listed but never used (sc_motion_guide.py simhub)
   D5 descriptor    scripts/motion_desc.bin in this repository (the capture server's message
                    schema, written by hand in tools/motion_schema.py; nothing to copy)
+  D7 dotnet-sdk    a .NET SDK (builds the SC Haptics plugin, step 8); DONE without one when the
+                   plugin is already installed
 apply saves the assigned locations in ~/.config/sc-motion/config.json, then runs the steps:
    1 dbox-folder    ProgramData\\D-BOX\\Gaming\\LiveMotion\\StarCitizen = copy of LiveMotionConnector
                     (copies only missing files, never overwrites)
@@ -130,8 +132,9 @@ def s_game(c):
                                  {"action": "pick", "kind": "game_prefix", "label": "Choose the Star Citizen prefix"},
                                  None if c.cands else {"action": "doc", "doc": "docs/INSTALL-LINUX.md", "section": "2",
                                                        "label": "How to install Star Citizen with LUG-Helper"})
-    live = os.path.isfile(os.path.join(c.game, L.LIVE_REL, "Bin64", "StarCitizen.exe"))
-    return "DONE", "%s (%s)%s" % (c.game, c.game_src, "" if live else "; LIVE not installed in it yet")
+    builds = [ch for ch, _ in L.game_builds(c.game)]
+    return "DONE", "%s (%s)%s" % (c.game, c.game_src, ("; game build %s" % ", ".join(builds)) if builds else
+                                  "; no game build installed in it yet (not needed for the setup)")
 
 
 def s_dbox(c):
@@ -280,9 +283,8 @@ def s_plugin(c):
     src = os.path.join(H, "sc_haptics", "src", "SCHaptics.csproj")
     if not os.path.exists(src):
         return "BLOCKED", "plugin source not in ~/sc_haptics/src (step 5 links it)"
-    if not L.which("dotnet"):
-        return "BLOCKED", C.hint("dotnet SDK missing: sudo pacman -S --needed dotnet-sdk",
-                                 {"action": "pacman", "packages": ["dotnet-sdk"], "label": "Install the .NET SDK (pacman)"})
+    if not C.dotnet_sdks(L.which("dotnet")):
+        return "BLOCKED", C.hint("no .NET SDK: sudo pacman -S --needed dotnet-sdk", DOTNET_FIX)
     if L.scan(L.SIMHUB_EXE):
         return "BLOCKED", C.hint("SimHub is running; close it, then apply again", CLOSE_SIMHUB)
     return "TODO", "dotnet build + sc_haptics_install.py install"
@@ -304,6 +306,23 @@ def a_plugin(c):
 
 
 MENUS = ((L.DESKTOP, "sc_start.py", L.desktop_entry), (L.DESKTOP_CLEAN, "sc_motion_clean.py", L.clean_desktop_entry))
+
+
+DOTNET_FIX = {"action": "pacman", "packages": ["dotnet-sdk"], "label": "Install the .NET SDK (pacman)"}
+
+
+def s_dotnet(c):
+    """D7: a .NET SDK builds the SC Haptics plugin (step 8); required (user decision 2026-12-01),
+    DONE without one when the plugin is already installed."""
+    sdks = C.dotnet_sdks(L.which("dotnet"))
+    if sdks:
+        return "DONE", ".NET SDK %s" % sdks[-1]
+    rc, out = run_tool("sc_haptics_install.py", "check", env=c.env)
+    if rc == 0:
+        return "DONE", "not needed now: the SC Haptics plugin is already installed"
+    why = "Only the .NET runtime is installed, not the SDK." if L.which("dotnet") else "Not installed."
+    return "BLOCKED", C.hint("%s The SDK builds the SC Haptics plugin for SimHub. Run: "
+                             "sudo pacman -S --needed dotnet-sdk" % why, DOTNET_FIX)
 
 
 def s_menu(c):
@@ -362,6 +381,7 @@ DEPS = [
     ("D3", "dbox", s_dbox),
     ("D4", "simhub", s_simhub),
     ("D5", "descriptor", s_desc),
+    ("D7", "dotnet-sdk", s_dotnet),
 ]
 STEPS = [
     (1, "dbox-folder", s_folder, a_folder),
@@ -386,7 +406,7 @@ def check(fn, c):
 
 def show_locations(c):
     C.event("location", kind="game_prefix", title="Star Citizen (LUG-Helper) prefix", path=c.game, how=c.game_src,
-            problem=c.problem, candidates=[{"path": x["path"], "sources": x["sources"], "live": x["live"], "dbox": x["dbox"]}
+            problem=c.problem, candidates=[{"path": x["path"], "sources": x["sources"], "live": x["live"], "builds": x.get("builds") or [], "dbox": x["dbox"]}
                                            for x in c.cands])
     C.event("location", kind="simhub_dir", title="SimHub", path=c.shdir, how="sc_start.py starts this one",
             problem=None, candidates=[{"path": x["prefix"], "sources": ["used" if x["used"] else "not used"]}
@@ -396,8 +416,8 @@ def show_locations(c):
         print("  none")
     for x in c.cands:
         mark = "->" if c.game and os.path.realpath(x["path"]) == os.path.realpath(c.game) else "  "
-        print("  %s %s  [%s]  LIVE %s, D-BOX connector %s" % (mark, x["path"], ", ".join(x["sources"]),
-              "yes" if x["live"] else "no", "yes" if x["dbox"] else "no"))
+        print("  %s %s  [%s]  game build %s, D-BOX connector %s" % (mark, x["path"], ", ".join(x["sources"]),
+              ", ".join(x.get("builds") or []) or "none", "yes" if x["dbox"] else "no"))
     if c.game and not any(os.path.realpath(x["path"]) == os.path.realpath(c.game) for x in c.cands):
         print("  -> %s  [%s]" % (c.game, c.game_src))
     print("SimHub copies found:")

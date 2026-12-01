@@ -8,15 +8,19 @@ Normally started by Install-SCMotion.ps1, which checks Python first.
 
 First the install locations are found and assigned (winlocate.py looks at the environment
 variables, the saved choice, Windows' installed-programs list and the usual folders on every
-fixed drive). With several RSI Launchers, LIVE folders or SimHubs, apply shows a numbered menu
+fixed drive). With several RSI Launchers or SimHubs, apply shows a numbered menu
 (Enter = the pre-selected one); --select shows the menus again to change a saved choice.
 apply changes nothing until every dependency is DONE:
   D1 prereqs       Python modules grpcio + protobuf, openssl.exe
-  D2 star-citizen  RSI Launcher (required); Star Citizen LIVE folder (shown; only used for checks)
+  D2 star-citizen  RSI Launcher (required); a Star Citizen game build, any channel (LIVE, PTU, EPTU,
+                   TECH-PREVIEW, HOTFIX; shown, only used for checks, never required)
   D3 dbox          D-BOX HaptiSync Center installed (connector in C:\\ProgramData\\D-BOX\\...)
   D4 simhub        SimHub installed
   D5 descriptor    scripts\\motion_desc.bin in this repository (the capture server's schema,
                    written by hand in tools\\motion_schema.py; installed with the scripts)
+  D7 dotnet-sdk    a .NET SDK (builds the SC Haptics plugin, step 9); a dotnet.exe without an SDK
+                   (e.g. from SimHub's .NET runtime) does not count. DONE without one when the
+                   plugin is already installed
 apply saves the locations in %APPDATA%\\sc-motion\\config.json (sc_start_win.py and
 sc_verify_win.py use them), then runs the steps:
    1 dbox-folder    ...\\LiveMotion\\StarCitizen = copy of LiveMotionConnector (missing files only)
@@ -112,6 +116,15 @@ def dotnet():
     return None
 
 
+def dotnet_sdk():
+    """dotnet.exe that has at least one SDK (a runtime-only dotnet.exe cannot build), or None."""
+    p = dotnet()
+    return p if C.dotnet_sdks(p) else None
+
+
+DOTNET_FIX = {"action": "winget", "id": "Microsoft.DotNet.SDK.8", "label": "Install the .NET 8 SDK"}
+
+
 def files_to_install():
     """{install-dir name: source path}"""
     out = {}
@@ -182,7 +195,8 @@ def s_launcher():
                                  {"action": "pick", "kind": "rsi_launcher", "label": "Choose the RSI Launcher"},
                                  None if cands else {"action": "url", "url": RSI_URL, "label": "Download the RSI Launcher"})
     lpath, lhow, lcands, lproblem = LOC["live_dir"]
-    live = ("; LIVE %s (%s)" % (lpath, lhow)) if lpath else ("; LIVE: %s (only used for checks)" % lproblem)
+    live = ("; game %s %s (%s)" % (WL.channel_of(lpath), lpath, lhow)) if lpath else \
+        "; no Star Citizen game build found yet (not needed for the setup)"
     return "DONE", "%s (%s)%s" % (path, how, live)
 
 
@@ -304,10 +318,9 @@ def s_plugin():
     src = os.path.join(REPO, "plugin", "src", "SCHaptics.csproj")
     if not os.path.isfile(src):
         return "BLOCKED", "plugin source not in the repository"
-    if not dotnet():
-        return "BLOCKED", C.hint("dotnet SDK missing (winget install Microsoft.DotNet.SDK.8), or copy the "
-                                 "SCHaptics.dll built on Linux into %s with SimHub closed" % SIMHUB_DIR,
-                                 {"action": "winget", "id": "Microsoft.DotNet.SDK.8", "label": "Install the .NET 8 SDK"})
+    if not dotnet_sdk():
+        return "BLOCKED", C.hint("no .NET SDK (winget install Microsoft.DotNet.SDK.8), or copy the "
+                                 "SCHaptics.dll built on Linux into %s with SimHub closed" % SIMHUB_DIR, DOTNET_FIX)
     if winproc.scan("simhubwpf.exe"):
         return "BLOCKED", C.hint("SimHub is running; close it", CLOSE_SIMHUB)
     return "TODO", "dotnet build + copy SCHaptics.dll into SimHub"
@@ -317,7 +330,7 @@ def a_plugin():
     proj = os.path.join(REPO, "plugin", "src", "SCHaptics.csproj")
     shd = SIMHUB_DIR.rstrip("\\/") + os.sep
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1")
-    r = subprocess.run([dotnet(), "build", proj, "-c", "Release", "-p:SimHubDir=" + shd],
+    r = subprocess.run([dotnet_sdk() or dotnet(), "build", proj, "-c", "Release", "-p:SimHubDir=" + shd],
                        capture_output=True, text=True, env=env)
     if r.returncode:
         lines = (r.stdout + r.stderr).strip().splitlines()
@@ -330,6 +343,19 @@ def a_plugin():
         return False, "build output SCHaptics.dll not found"
     shutil.copyfile(built[0], os.path.join(SIMHUB_DIR, "SCHaptics.dll"))
     return True, "installed %s" % built[0]
+
+
+def s_dotnet():
+    """D7: the SC Haptics plugin is built on this PC, so a .NET SDK is needed (user decision
+    2026-12-01: required when SimHub is an output; the setup program installs it with one button)."""
+    if os.path.isfile(os.path.join(SIMHUB_DIR or "", "SCHaptics.dll")):
+        sdks = C.dotnet_sdks(dotnet())
+        return "DONE", ".NET SDK %s" % sdks[-1] if sdks else "not needed now: SCHaptics.dll is already installed"
+    sdks = C.dotnet_sdks(dotnet())
+    if sdks:
+        return "DONE", ".NET SDK %s" % sdks[-1]
+    why = ("Only the .NET runtime is installed (%s), not the SDK." % dotnet()) if dotnet() else "Not installed."
+    return "BLOCKED", C.hint("%s The SDK builds the SC Haptics plugin for SimHub." % why, DOTNET_FIX)
 
 
 def s_effects():
@@ -432,6 +458,7 @@ DEPS = [
     ("D3", "dbox", s_dbox),
     ("D4", "simhub", s_simhub),
     ("D5", "descriptor", s_desc),
+    ("D7", "dotnet-sdk", s_dotnet),
 ]
 STEPS = [
     (1, "dbox-folder", s_folder, writable(lambda: C.ensure_game_folder(DRIVE))),
@@ -455,7 +482,8 @@ def resolve(opts, menu=False, force=False):
     global RSI, LIVE, SIMHUB_DIR, MOTION_HW
     MOTION_HW = getattr(opts, "motion_hw", None) or MH.saved(WL.load())
     for kind in ("rsi_launcher", "live_dir", "simhub_dir"):
-        LOC[kind] = WL.choose(kind, getattr(opts, kind, None), menu=menu, force_menu=force)
+        LOC[kind] = WL.choose(kind, getattr(opts, kind, None), menu=menu and kind != "live_dir",
+                              force_menu=force and kind != "live_dir")
     RSI, LIVE, SIMHUB_DIR = LOC["rsi_launcher"][0], LOC["live_dir"][0], LOC["simhub_dir"][0]
     if SIMHUB_DIR is None:
         SIMHUB_DIR = os.path.join(PF86, "SimHub")  # only for messages; D4 is BLOCKED
@@ -537,7 +565,8 @@ def do_apply(opts):
     vals["repo"] = REPO  # the launcher's update check updates this folder
     WL.save(vals)
     print("Locations assigned (saved in %s):" % WL.CONFIG)
-    print("  RSI Launcher: %s\n  LIVE:         %s\n  SimHub:       %s" % (RSI, LIVE or "(not found; only used for checks)", SIMHUB_DIR))
+    print("  RSI Launcher: %s\n  Game build:   %s\n  SimHub:       %s" % (
+        RSI, ("%s %s" % (WL.channel_of(LIVE), LIVE)) if LIVE else "(none found yet; not needed for the setup)", SIMHUB_DIR))
     print("  Motion hardware: %s (%s; optional)" % (MH.SHORT[MOTION_HW], hw_how))
     C.apply_steps(STEPS, check, lambda act: act(), NEEDS)
     print()

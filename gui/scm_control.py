@@ -459,7 +459,30 @@ class Control:
                 EL.report("warning", text="control window: " + text)
             except Exception:  # noqa: BLE001
                 pass
+        self._stop_rest_after_external_stop()
         self._set(pipeline="stopped", pipeline_detail="stopped by another program (%s)" % (note.get("by") or "unknown"))
+
+    def _stop_rest_after_external_stop(self):
+        """After another program stopped part of this window's pipeline: stop this window's bridge and add-ons too
+        (a bridge without its capture server gets nothing, and its heartbeat would say "running" under a stopped
+        pipeline: user, 1 Dec, developer mode, where `stop` does not know the dev bridge). A capture server of
+        this window that still runs is kept: the game may be connected to it (Start motion -> Keep)."""
+        sc = self.sc
+        for proc, name, _log in list(sc.STATE.get("addons", [])):
+            if proc.poll() is None:
+                self.say("stopping add-on %s (pid %d) too: the pipeline is no longer complete" % (name, proc.pid))
+                sc.stop_pid(proc.pid, "add-on %s" % name)
+        sc.STATE["addons"] = []
+        brg = sc.STATE.get("bridge")
+        if brg is not None and brg.poll() is None:
+            self.say("stopping this window's bridge (pid %d) too: without its capture server it gets no telemetry" % brg.pid)
+            sc.stop_pid(brg.pid, "bridge")
+            self.child_warned.add("bridge")
+        srv = sc.STATE.get("server")
+        if srv is not None and srv.poll() is None:
+            self.child_warned.add("server")
+            self.say("the capture server (pid %d) keeps running: the game may be connected to it. Start motion -> "
+                     "Keep capture server brings motion back" % srv.pid)
 
     def game_watch(self):
         """Follows the game for the rig check: once the game has run and the launcher is closed,
