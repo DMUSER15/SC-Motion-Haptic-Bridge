@@ -43,7 +43,30 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 | RSI Launcher / Star Citizen | launcher / game running; what is still missing before a launch | Start RSI Launcher; Restart RSI Launcher… (when one is already open, perhaps without a window) |
 | Wine clean-up | the last clean-up; the option to clean up when the window closes | Clean up Wine… (lists what is left in the game prefix — RSI Launcher, Gamescope, Wine helpers — and in SimHub's prefix; untick what stays; SimHub only after the rig check) |
 | MFD add-on | installed: running / stopped; which surfaces start (tick boxes). Not installed: shown when it can be installed (catalog entry or a clone at `mfd_source`) | Restart MFD (surfaces restart in place, or the MFD starts again if it stopped; motion, SimHub and the bridge are not touched), MFD configurator, **Install MFD** / **UPDATE MFD** (below) |
-| Logs | the newest log; a mark when a new error log was saved | Open latest log (your text editor); Log viewer |
+| Logs | the newest log; a mark when a new error log was saved | Open latest log (your text editor); Log viewer; **Collect logs** (below) |
+
+### Collect logs (for a bug report)
+**Collect logs** on the Logs card copies every log into the bridge folder's `logs/` folder
+(`~/SC-Motion-Haptic-Bridge/logs/` on Linux, the repository folder the installer saved on Windows), as
+`sc-motion-logs_<date>_<time>/` and a `.zip` of it next to it, then opens the folder: attach the zip.
+It holds the launch logs (bridge, capture server, add-ons, SimHub on Linux; rotated copies), the error
+logs (newest 20), the newest 5 verifier reports, SimHub's `SimHub.txt`, the game's
+`LiveMotionConnector.log` and `Game.log` for each game channel (LIVE, PTU, ...), `sc-launch.log`
+(Linux), the window's messages (`window.txt`) and `summary.txt` (version, what every card showed, the
+start-up steps, where each file came from). Logs over 10 MB are copied from their end; certificates and
+keys are never collected. Motion is not touched, and it works while another action runs. The newest 10
+collections are kept. `logs/` is ignored by git and by updates. The files can contain your user name
+(paths), your Star Citizen handle (`Game.log`) and your PC's name: look before you post them publicly.
+
+## One window at a time
+The control window and the terminal launcher (`sc_start.py`, `sc_start_win.py`) run the motion
+pipeline one at a time: whichever starts first holds `lm_capture/launch/pipeline.lock` until it exits.
+Opening the window a second time does not open a second one: it says which window is open and asks
+that one to come to the front (on Wayland it may only flash in the taskbar). The terminal launcher
+refuses while the window runs, and the window refuses while a terminal launcher runs; neither stops
+the other's bridge or capture server. If something else does stop them (`sc_start.py stop`, an older
+version), the window says "stopped by another program" with its name and pid instead of reporting a
+crash.
 
 ## Order and safety (same as the terminal launcher)
 
@@ -64,7 +87,9 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 7. After the game the launcher stays open; close it yourself.
 8. Closing the window stops the bridge, the capture server and the add-ons; SimHub stays. While Star
    Citizen runs it asks first (default No): the game does not reconnect to a new capture server, so motion
-   stays off for the rest of that game session. Close the game first.
+   stays off for the rest of that game session. Close the game first. A start or restart that fails
+   while Star Citizen runs stops only the bridge and the add-ons: the capture server stays up for the
+   game (use Restart motion → Keep capture server once the problem is fixed).
 9. Nothing closes Wine by itself. Wine clean-up happens on the button, or when the window closes if
    that option is on (off by default; settings menu or the card). The game prefix is never cleaned
    while Star Citizen runs; SimHub is closed only after you confirm: the rig checklist (motion

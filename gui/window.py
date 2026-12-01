@@ -408,6 +408,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for card in self.cards:
             card.on_close()
         self.control.shutdown(stop_pipeline=True)
+        self.control.release()                      # the new copy claims the pipeline (CW-1)
+        os.environ["SC_CONTROL_RESTARTED"] = "1"    # ... and waits for it if this copy has not exited yet
         EL = getattr(self.control.sc, "EL", None)
         if EL is not None and EL.current() is not None:
             EL.finish(0)

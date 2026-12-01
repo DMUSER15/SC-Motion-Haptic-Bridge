@@ -16,6 +16,18 @@ Star Citizen ─ D-BOX connector (unchanged) ─► capture server (127.0.0.1:61
 
 This package does not include the Star Citizen, SimHub or D-BOX installers; each section says where to get them.
 
+## The easy way: SC-Motion-Setup.exe (new in 0.3.0-alpha)
+
+1. Install the three programs this needs, if you have not yet: **Star Citizen** (RSI Launcher; start the game once), **D-BOX HaptiSync Center** (free, no D-BOX hardware needed) and **SimHub** (sections 3–5 say where to get them; the setup program also opens their download pages for you).
+2. On the repository's **Releases** page on GitHub, download **SC-Motion-Setup.exe** from the newest release.
+3. Double-click it and allow it to make changes (it writes into the D-BOX and SimHub folders). Windows SmartScreen may warn about an unknown publisher: **More info → Run anyway**.
+4. Press **Next** through the pages. Where something is missing, the row turns red and has a button that fixes it (installs Python, OpenSSL or the .NET SDK with winget, closes SimHub, or lets you pick a folder). You never type a command or a path.
+5. At the end it checks everything, and the **Connection test** page turns green by itself while you start the bridge and the game.
+
+Run the same program again any time: it finds your install, updates it (your effects settings are kept), and repairs what is missing. If something fails, press **Report a problem**: it puts every log into one zip and opens a GitHub issue with the details filled in; drag the zip onto the issue. Please don't send screenshots of logs.
+
+The rest of this guide is the same install done by hand (and what the setup program does for you). Read section 10 (first run with the platform) either way.
+
 ---
 
 ## 1. Python, OpenSSL and (optional) Git

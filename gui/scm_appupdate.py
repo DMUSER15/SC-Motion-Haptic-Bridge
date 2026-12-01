@@ -147,6 +147,7 @@ def git_check(root, version_at, changelog="CHANGELOG.md"):
     res["ahead"] = int(n) if rc == 0 and n.isdigit() else 0
     rc, st = git(root, "status", "--porcelain", "--untracked-files=no")
     res["dirty"] = rc == 0 and bool(st.strip())
+    res["dirty_files"] = changed_files(root) if res["dirty"] else []
     if res["behind"]:
         rc, files = git(root, "diff", "--name-only", "HEAD...@{u}")
         res["files"] = [f for f in files.splitlines() if f.strip()] if rc == 0 else []
@@ -190,18 +191,37 @@ def version_newer(a, b):
         return False
 
 
-def recheck_git(root):
+# Your own files in the bridge clone: local changes there never block an update and are put back after it
+# (scm_update.PROTECTED: config/effects.json, your effect tuning, linked to ~/sc_haptics/effects.json).
+KEEP_LOCAL = tuple(getattr(U, "PROTECTED", ("config/effects.json",)))
+
+
+def changed_files(root):
+    """-> tracked files with local changes (staged or not), relative to the clone."""
+    rc, out = git(root, "diff", "--name-only", "HEAD")
+    return [x.strip() for x in out.splitlines() if x.strip()] if rc == 0 else []
+
+
+def recheck_git(root, keep=()):
     """Local changes or local commits made since the check. -> reason or None."""
     rc, st = git(root, "status", "--porcelain", "--untracked-files=no")
     if rc:
         return "git status failed (%s)" % st[-200:]
     rc, n = git(root, "rev-list", "--count", "@{u}..HEAD")
-    return blocked_git({"dirty": bool(st.strip()), "ahead": int(n) if rc == 0 and n.isdigit() else 0})
+    dirty = bool(st.strip())
+    return blocked_git({"dirty": dirty, "dirty_files": changed_files(root) if dirty else [],
+                        "ahead": int(n) if rc == 0 and n.isdigit() else 0}, keep)
 
 
-def blocked_git(r):
+def blocked_git(r, keep=()):
+    """-> why the clone cannot be fast-forwarded, or None. Local changes only in `keep` files do not block."""
     if r["dirty"]:
-        return "the clone has local changes that are not committed (commit or stash them, then update)"
+        files = r.get("dirty_files") or []
+        other = [f for f in files if f not in keep]
+        if other or not files:
+            shown = ", ".join(other[:5]) + (" and %d more" % (len(other) - 5) if len(other) > 5 else "")
+            return ("the clone has local changes that are not committed%s (commit or stash them, then update)"
+                    % ((": " + shown) if shown else ""))
     if r["ahead"]:
         return "the clone has %d local commit(s) that are not on the remote (push them or update by hand)" % r["ahead"]
     return None
@@ -210,6 +230,37 @@ def blocked_git(r):
 def ff_merge(root):
     rc, out = git(root, "merge", "--ff-only", "@{u}", timeout=120)
     return rc == 0, out
+
+
+def ff_merge_keeping(root, keep, say):
+    """Fast-forward with local changes in `keep` files: their content is saved, the files are set back to the
+    committed version, the clone is fast-forwarded, and the saved content is written back in every case (also
+    when the update changed those files: yours wins, like the release updater). -> (ok, text, [kept paths])."""
+    saved = {}
+    for rel in [f for f in changed_files(root) if f in keep]:
+        path = os.path.join(root, *rel.split("/"))
+        try:
+            with open(path, "rb") as f:
+                saved[rel] = f.read()
+        except OSError as e:
+            return False, "could not read your %s (%s)" % (rel, e), []
+    try:
+        for rel in saved:
+            rc, out = git(root, "checkout", "--", rel)
+            if rc:
+                return False, "git checkout %s failed (%s)" % (rel, out[-200:]), []
+        ok, out = ff_merge(root)
+        return ok, out, sorted(saved)
+    finally:
+        for rel, data in saved.items():
+            path = os.path.join(root, *rel.split("/"))
+            tmp = path + ".sc_tmp"
+            try:
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, path)
+            except OSError as e:
+                say("WARNING: could not put your %s back (%s); a copy of it is in %s if it was written" % (rel, e, tmp))
 
 
 # ------------------------------------------------------------------ the apps
@@ -232,7 +283,8 @@ def check_bridge(repo=REPO):
             mfiles = [p for p in r["files"] if role_of(p) in U.MOTION_ROLES]
             rec.update(update=True, summary=r["summary"], changes=r.get("changes", ""), motion=bool(mfiles), motion_files=mfiles,
                        needs_simhub_closed=any(role_of(p) == "simdef" or p.startswith("plugin/src/") for p in r["files"]),
-                       blocked=blocked_git(r), notes=["%d commit(s) on %s" % (r["behind"], r["upstream"])],
+                       blocked=blocked_git(r, KEEP_LOCAL), notes=["%d commit(s) on %s" % (r["behind"], r["upstream"])]
+                       + ["your local changes in %s are kept" % f for f in r.get("dirty_files", []) if f in KEEP_LOCAL],
                        _files=r["files"])
         return rec
     if loc["kind"] in ("release", "git-public"):
@@ -440,14 +492,17 @@ def apply(rec, say, game_running, simhub_running, home=HOME, platform="linux", i
     if rec.get("needs_simhub_closed") and simhub_running():
         return False, "%s: close SimHub first (the game definition or the plugin changes)" % rec["title"], False
     if rec.get("kind") == "git":
-        why = recheck_git(rec["where"])
+        why = recheck_git(rec["where"], KEEP_LOCAL if rec["id"] == "bridge" else ())
         if why:
             return False, "%s: %s; nothing was changed" % (rec["title"], why), False
     if rec["id"] == "bridge" and rec["kind"] == "git":
-        ok, out = ff_merge(rec["where"])
+        ok, out, kept = ff_merge_keeping(rec["where"], KEEP_LOCAL, say)
         if not ok:
             return False, "git could not fast-forward (%s); nothing was changed" % out[-300:], False
         say("bridge: fast-forwarded to %s" % rec["available"])
+        for rel in kept:
+            say("  kept: your %s (local changes put back)%s" % (rel, (
+                "; the update changed it too - its version: git show HEAD:%s" % rel) if rel in rec.get("_files", []) else ""))
         changes = [(p, role_of(p), "changed") for p in rec.get("_files", [])]
         failed = []
         try:

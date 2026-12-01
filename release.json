@@ -10,13 +10,21 @@
    "role": "doc",
    "sha256": "52473ddee311456f01edac898ad8d1d0f136155bbedceabca743731c90f0c319"
   },
+  ".github/ISSUE_TEMPLATE/bug.yml": {
+   "role": "doc",
+   "sha256": "ed280911b483c9d87b3df0bc32d4bd02f51179d3856017c336050e1ef4d12b7e"
+  },
+  ".github/workflows/setup.yml": {
+   "role": "doc",
+   "sha256": "cae7b0daa8355b682dcf0b0e516bfb5a88714b1c3933c881cd094f040fd4ecd2"
+  },
   ".gitignore": {
    "role": "doc",
-   "sha256": "690c478e284b0a9638d008c09c553df29dc3fdeb1f93b6c239b6777ed817bd14"
+   "sha256": "0589cee61cd75bff6ab4b6c8e3f121737a0520e575e1e449430c979437e330e8"
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "3b41d87d4da0cb1f1184997ee84d2dc3352e9eedee2fdb2bab97d2d5b75ec27d"
+   "sha256": "96958a7833fba9d4e94e1aafa39be87400c9474280d9a999b72baf25e35fa0a2"
   },
   "LICENSE": {
    "role": "doc",
@@ -24,7 +32,7 @@
   },
   "README.md": {
    "role": "doc",
-   "sha256": "376edf0e41ec1f1e176dec387f3b6b5cd81bea3498129a818521220f5be3deb5"
+   "sha256": "4e1eafde0bac213968150b4d1f10489bdec6cded650c37e748e2d42b08b4c5f0"
   },
   "addons/catalog.json": {
    "role": "doc",
@@ -36,7 +44,7 @@
   },
   "config/effects.json": {
    "role": "user",
-   "sha256": "49810800fc585c13a3c3be75ac75d5eb897382c0f93a3c993de7eb87705bbcef"
+   "sha256": "8391d3b9f1a660b4c4a079693224e8c385b1dedc464ef52e220c8a45682a2a82"
   },
   "config/icons/sc-motion.svg": {
    "role": "doc",
@@ -52,15 +60,15 @@
   },
   "docs/CONTROL-WINDOW.md": {
    "role": "doc",
-   "sha256": "ff8845cb58bdfad8abdc3e016083b99b881fdc210394fbf4d3141f094edd6c2f"
+   "sha256": "739f7c8e96b9978e31e49ae32c3396441c84e35123abee245b8de2f690a365e8"
   },
   "docs/INSTALL-LINUX.md": {
    "role": "doc",
-   "sha256": "dfa50857879e2392563b5d98faf33908c6bce637ea1c56cb82940d6e2e99bf51"
+   "sha256": "d5fb846a6944b0be7af78a328a0a67a835c464babf2804144e7cb3b31d1342d4"
   },
   "docs/INSTALL-WINDOWS.md": {
    "role": "doc",
-   "sha256": "155c192e9175644d26d3ee9de479908e91181f8a6d84266875ed30b53f59b86f"
+   "sha256": "0a40a736aaccdd1c73de26dd3ee1862674285366e146ac7088298635eee7e941"
   },
   "docs/THANOS-LINUX.md": {
    "role": "doc",
@@ -68,7 +76,7 @@
   },
   "docs/UPDATING.md": {
    "role": "doc",
-   "sha256": "90e7313d68586d13f0aac760fde8c99cc702bcfa2589c185bbc631b2a127e8d0"
+   "sha256": "30384dfbf9d3da2c6ba2b1a9340b6a59267126f77bcd862ea2843f1177915e2a"
   },
   "docs/VERIFY.md": {
    "role": "doc",
@@ -92,7 +100,7 @@
   },
   "gui/panels/p_logs.py": {
    "role": "setup",
-   "sha256": "b4cf708367e785e58742650fa72ee0724028c5beea91077e244f084b6ab6853b"
+   "sha256": "cb37e12db704a4f5354d78d81db0f3eab0174cdf9f7d40b869874413c9f03007"
   },
   "gui/panels/p_mfd.py": {
    "role": "setup",
@@ -112,15 +120,15 @@
   },
   "gui/sc_control.py": {
    "role": "setup",
-   "sha256": "85d64964a7a6038e3ee0974d6ffbb5a9b3c15075dcc00b543d42a4c0a13c5052"
+   "sha256": "dbfe29b709cac23536e6f67968d0784076eac33ee7e5f03469c67268837dc73f"
   },
   "gui/scm_appupdate.py": {
    "role": "setup",
-   "sha256": "8c67ada261110ac67a1e6f69c2767d0f0d851e466f0ec0a8691ef59a1ea2b0ee"
+   "sha256": "b6eb0dce520a1ff07edcf50ee757d1eca2d3795454f2a68b391d745e04426c0b"
   },
   "gui/scm_control.py": {
    "role": "setup",
-   "sha256": "2da1d35c5f9a0a572f79a389fb91bdfd48c5696d4ffa664d268ba9dacc5c2687"
+   "sha256": "a719b82b8172afaf5f9784d171eef9c93e8e4756af98ea66be996b65b4fbfc1e"
   },
   "gui/scm_ltcheck.py": {
    "role": "setup",
@@ -132,7 +140,7 @@
   },
   "gui/window.py": {
    "role": "setup",
-   "sha256": "e6bd704e6cde75e2e9bb5b9bcfe3f9edd0994a690d21c33b9ed8b1d98bec351e"
+   "sha256": "ed122187b0bf9b9716ac9bfa6c2139c6451ed5b4dc9c586ad276a0857c4a9b43"
   },
   "plugin/README.md": {
    "role": "plugin",
@@ -228,7 +236,7 @@
   },
   "scripts/sc_start.py": {
    "role": "runtime",
-   "sha256": "e1b963b1a0c1433f576a7e682a834933874f87241bcfc8f068d01ef404503960"
+   "sha256": "45078e5540c95abdebe8dfa7092032d0fc60131afbe7eac0127e522667e540c0"
   },
   "scripts/sclt.py": {
    "role": "runtime",
@@ -252,7 +260,7 @@
   },
   "setup/common/scm_common.py": {
    "role": "setup",
-   "sha256": "eb42ec3b5d3419d091b616adaae59f62e1346ba3b1c2dba7a5a99fdde9361782"
+   "sha256": "7d913c765f2134c49af86ba408eaba980b43504940eb84fde2279564c8385c9f"
   },
   "setup/common/scm_lt.py": {
    "role": "setup",
@@ -304,7 +312,7 @@
   },
   "setup/linux/sc_motion_install.py": {
    "role": "setup",
-   "sha256": "f1b1f415caae56f46d55459b9efe0427f8871b3fd8007a570c10d377162c1ed9"
+   "sha256": "05248577138e417a1e1fae907f3259df76e5100dba5ee45e52dde6e3f55cf47f"
   },
   "setup/linux/sc_motion_verify.py": {
    "role": "setup",
@@ -332,11 +340,11 @@
   },
   "setup/windows/sc_install_win.py": {
    "role": "setup",
-   "sha256": "7d3b54e53e7adc2ea0946c9d9d06a6fcd385b854ae08b433677257b16a53cc83"
+   "sha256": "47f041fdea94234bca04221781ad9bfee38d341673434536d36230ac5833d6d7"
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
-   "sha256": "73ecf828c6b83b1c57c1709993ea5b42cef29e6ddd41c3b9acfce5d8fb17d7ae"
+   "sha256": "d480430b343e24695b51bb6d2c8ea67c13967a6bd54ef5e0652f08e5ec60c523"
   },
   "setup/windows/sc_verify_win.py": {
    "role": "setup",
@@ -354,9 +362,29 @@
    "role": "setup",
    "sha256": "eab749d091646a34ab90ded14d2db2ad562e4d2fbe4b51b9b3063742f7ba1b33"
   },
+  "setup/wizard/sc_motion_setup.py": {
+   "role": "setup",
+   "sha256": "7a0e062a0e2fa839ed2af624be00ed847e3aab4be911cca65ecff63858a9b559"
+  },
+  "setup/wizard/wiz_core.py": {
+   "role": "setup",
+   "sha256": "a6662e2f1dc60c8a68def3172e1b76987b2bf8fe84dc0efc51e83be611a6173c"
+  },
+  "setup/wizard/wiz_runner.py": {
+   "role": "setup",
+   "sha256": "a116a57998a1b783434569748d7f7a6450ea201bbe4c594d229b8ff03bb6b1b2"
+  },
+  "setup/wizard/wiz_window.py": {
+   "role": "setup",
+   "sha256": "1fde996ffeaa2325a25bf2213ae29f790ed7f316007a2ca5d2a303da1f4a69c9"
+  },
   "telemetry/sc_fields.json": {
    "role": "data",
    "sha256": "b85318c4a34de4514ff9148a1105577fcc032ea206717f04d38e114ea99756e1"
+  },
+  "tools/build_setup.py": {
+   "role": "setup",
+   "sha256": "9ceb3f7ec6b17f05171673fdf8636775485e5d37b525d733d997f7b3d076c152"
   },
   "tools/fields_db.py": {
    "role": "setup",
@@ -381,6 +409,6 @@
  },
  "motion_values_changed": false,
  "name": "SC-Motion-Haptic-Bridge",
- "tag": "v0.2.3-alpha",
- "version": "0.2.3-alpha"
+ "tag": "v0.3.0-alpha.installer.1",
+ "version": "0.3.0-alpha.installer.1"
 }

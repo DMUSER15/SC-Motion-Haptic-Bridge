@@ -19,6 +19,7 @@ __pycache__/
 *.pyc
 
 # --- backups and local state
+/logs/
 *.bak
 *.bak.*
 *.orig
@@ -42,3 +43,6 @@ Thumbs.db
 
 # --- update check (setup/common/scm_update.py) staging folder
 .update-stage-*/
+
+# --- setup program build output (tools/build_setup.py)
+/dist/

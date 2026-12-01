@@ -43,6 +43,10 @@ Two ways to start it, both running the same steps in the same order (update chec
 
 ## Install
 
+**The easy way (new in 0.3.0-alpha):** download **SC-Motion-Setup.exe** (Windows) or **SC-Motion-Setup** (Linux) from the newest release on the Releases page and start it. It checks what you have, offers a button for everything that is missing, downloads or updates the bridge, installs it, verifies it and tests the connection with the game. Nothing to type. Run it again to update or repair.
+
+Install by hand, step by step:
+
 - **Linux (CachyOS / Arch):** [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md)
 - **Windows (largely untested, see above):** [docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md)
 
@@ -118,6 +122,10 @@ You use this software at your own risk (see the licence: no warranty).
 | `tools/` | The link map and helpers used by the installers, the schema generator and the field-database checker. |
 | `docs/` | Install guides, control window, updates, verification, architecture. |
 | `release.json` | This release's version and the sha256 of every file (used by the update check). |
+
+## Reporting a bug
+
+In the setup program (any page) or the control window (Logs card), use **Report a problem** / **Collect logs**: one zip with every log (bridge, capture server, SimHub, the game's connector log, installer and verifier). The setup program also opens a new GitHub issue with your version and the failed step filled in; drag the zip onto it. Please don't send screenshots of logs. The zip can contain your Star Citizen handle and your PC's name; your home folder is written as `~`, and certificates and keys are never included. GitHub issues are public.
 
 ## Support
 

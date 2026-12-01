@@ -49,6 +49,9 @@ sc_verify_win.py use them), then runs the steps:
                     for your user with pip if it is missing (about 200 MB). The terminal launcher
                     (step 11) works without it.
 Then: py -3 %USERPROFILE%\\sc-motion\\sc_verify_win.py
+A failed step does not stop the others: only the steps that need it are SKIPPED (and say which
+step they wait for); the end lists every step that is NOT DONE. With SCM_EVENTS=1 every row and
+result is also printed as an "@@SCM {json}" line for the setup program (setup/wizard).
 
 Steps 1 and 7 write under C:\\ProgramData\\D-BOX and may need an elevated PowerShell.
 apply refuses while StarCitizen.exe runs. Exit codes: 0 all DONE, 1 usage, 2 game running,
@@ -88,6 +91,25 @@ CMD = os.path.join(INSTALL, "Start-SCMotion.cmd")
 PIP = "py -3 -m pip install --user grpcio protobuf"
 OPENSSL = "winget install -e --id ShiningLight.OpenSSL.Light   (then open a new PowerShell)"
 ADMIN = "run Install-SCMotion.ps1 -Apply from an elevated PowerShell (Run as administrator)"
+RSI_URL = "https://robertsspaceindustries.com/download"
+DBOX_URL = "https://www.d-box.com/en/software-downloads"
+SIMHUB_URL = "https://www.simhubdash.com"
+CLOSE_SIMHUB = {"action": "close", "program": "simhub", "label": "Close SimHub"}
+# steps that need another step (apply: a failed step SKIPs only these; IN-1 / YG-2)
+NEEDS = {2: (1,), 7: (4, 5, 6), 11: (6,), 13: (6,)}
+
+
+def dotnet():
+    """dotnet.exe: on PATH, or where the .NET SDK installer puts it (a PATH change made by
+    winget during this run is not visible to this process yet)."""
+    p = shutil.which("dotnet")
+    if p:
+        return p
+    for base in (PF, os.environ.get("ProgramW6432", PF)):
+        c = os.path.join(base, "dotnet", "dotnet.exe")
+        if os.path.isfile(c):
+            return c
+    return None
 
 
 def files_to_install():
@@ -132,7 +154,8 @@ def writable(fn):
         try:
             return fn()
         except PermissionError as e:
-            return False, "permission denied (%s): %s" % (e.filename, ADMIN)
+            return False, C.hint("permission denied (%s): %s" % (e.filename, ADMIN),
+                                 {"action": "elevate", "label": "Run the setup as administrator"})
     return wrap
 
 
@@ -141,19 +164,23 @@ def s_prereqs():
     mods = C.python_modules()
     miss = [m for m, v in mods.items() if v is None]
     o = C.find_openssl()
-    msg = []
+    msg, fixes = [], []
     if miss:
         msg.append("Python modules missing (%s): %s" % (", ".join(miss), PIP))
+        fixes.append({"action": "pip", "packages": ["grpcio", "protobuf"], "label": "Install the Python modules"})
     if not o:
         msg.append("openssl.exe missing: " + OPENSSL)
-    return ("BLOCKED", "; ".join(msg)) if msg else ("DONE", "grpc %s, protobuf %s, %s" % (
+        fixes.append({"action": "winget", "id": "ShiningLight.OpenSSL.Light", "label": "Install OpenSSL"})
+    return ("BLOCKED", C.hint("; ".join(msg), *fixes)) if msg else ("DONE", "grpc %s, protobuf %s, %s" % (
         mods["grpc"], mods["google.protobuf"], o))
 
 
 def s_launcher():
     path, how, cands, problem = LOC["rsi_launcher"]
     if not path:
-        return "BLOCKED", problem + ("" if cands else " (install the RSI Launcher, or use --rsi-launcher)")
+        return "BLOCKED", C.hint(problem + ("" if cands else " (install the RSI Launcher, or use --rsi-launcher)"),
+                                 {"action": "pick", "kind": "rsi_launcher", "label": "Choose the RSI Launcher"},
+                                 None if cands else {"action": "url", "url": RSI_URL, "label": "Download the RSI Launcher"})
     lpath, lhow, lcands, lproblem = LOC["live_dir"]
     live = ("; LIVE %s (%s)" % (lpath, lhow)) if lpath else ("; LIVE: %s (only used for checks)" % lproblem)
     return "DONE", "%s (%s)%s" % (path, how, live)
@@ -163,7 +190,8 @@ def s_dbox():
     ok, det = C.connector_state(DRIVE)
     if ok:
         return "DONE", det
-    return "BLOCKED", det + ". Install D-BOX HaptiSync Center (docs/INSTALL-WINDOWS.md), or if it was there before an update: lmcert repair"
+    return "BLOCKED", C.hint(det + ". Install D-BOX HaptiSync Center (docs/INSTALL-WINDOWS.md), or if it was there before an update: lmcert repair",
+                             {"action": "url", "url": DBOX_URL, "label": "Download D-BOX HaptiSync Center"})
 
 
 def s_folder():
@@ -188,8 +216,10 @@ def s_port():
     who = winproc.owner("tcp", C.PORT_CAPTURE_TCP)
     if who.lower().startswith(tuple(n.lower() for n in C.SERVER_NAMES)):
         return "DONE", "held by our capture server (%s)" % who
-    return "BLOCKED", ("port 61666 is held by %s. If it is D-BOX's Motion Engine, set its service "
-                       "to Manual and stop it (docs/INSTALL-WINDOWS.md, 'Port 61666')" % (who or "another program"))
+    return "BLOCKED", C.hint("port 61666 is held by %s. If it is D-BOX's Motion Engine, set its service "
+                             "to Manual and stop it (docs/INSTALL-WINDOWS.md, 'Port 61666')" % (who or "another program"),
+                             {"action": "doc", "doc": "docs/INSTALL-WINDOWS.md", "section": "Port 61666",
+                              "label": "Show how to free the port"})
 
 
 def s_orig():
@@ -246,7 +276,9 @@ def s_footprint():
 def s_simhub():
     path, how, cands, problem = LOC["simhub_dir"]
     if not path:
-        return "BLOCKED", problem + ("" if cands else " (install SimHub, or use --simhub-dir)")
+        return "BLOCKED", C.hint(problem + ("" if cands else " (install SimHub, or use --simhub-dir)"),
+                                 {"action": "pick", "kind": "simhub_dir", "label": "Choose the SimHub folder"},
+                                 None if cands else {"action": "url", "url": SIMHUB_URL, "label": "Download SimHub"})
     others = [x["path"] for x in cands if os.path.normcase(x["path"]) != os.path.normcase(path)]
     return "DONE", "%s (%s)%s" % (path, how, ("; also found, not used: " + ", ".join(others)) if others else "")
 
@@ -261,7 +293,7 @@ def s_simdef():
         return "BLOCKED", "needs D4"
     st, det = SD.state(simdef_place())
     if st == "TODO" and winproc.scan("simhubwpf.exe"):
-        return "BLOCKED", "SimHub is running; close it, then apply again (%s)" % det
+        return "BLOCKED", C.hint("SimHub is running; close it, then apply again (%s)" % det, CLOSE_SIMHUB)
     return st, det
 
 
@@ -272,11 +304,12 @@ def s_plugin():
     src = os.path.join(REPO, "plugin", "src", "SCHaptics.csproj")
     if not os.path.isfile(src):
         return "BLOCKED", "plugin source not in the repository"
-    if not shutil.which("dotnet"):
-        return "BLOCKED", ("dotnet SDK missing (winget install Microsoft.DotNet.SDK.8), or copy the "
-                           "SCHaptics.dll built on Linux into %s with SimHub closed" % SIMHUB_DIR)
+    if not dotnet():
+        return "BLOCKED", C.hint("dotnet SDK missing (winget install Microsoft.DotNet.SDK.8), or copy the "
+                                 "SCHaptics.dll built on Linux into %s with SimHub closed" % SIMHUB_DIR,
+                                 {"action": "winget", "id": "Microsoft.DotNet.SDK.8", "label": "Install the .NET 8 SDK"})
     if winproc.scan("simhubwpf.exe"):
-        return "BLOCKED", "SimHub is running; close it"
+        return "BLOCKED", C.hint("SimHub is running; close it", CLOSE_SIMHUB)
     return "TODO", "dotnet build + copy SCHaptics.dll into SimHub"
 
 
@@ -284,11 +317,14 @@ def a_plugin():
     proj = os.path.join(REPO, "plugin", "src", "SCHaptics.csproj")
     shd = SIMHUB_DIR.rstrip("\\/") + os.sep
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1")
-    r = subprocess.run(["dotnet", "build", proj, "-c", "Release", "-p:SimHubDir=" + shd],
+    r = subprocess.run([dotnet(), "build", proj, "-c", "Release", "-p:SimHubDir=" + shd],
                        capture_output=True, text=True, env=env)
     if r.returncode:
-        print("\n".join("      " + x for x in (r.stdout + r.stderr).strip().splitlines()[-15:]))
-        return False, "dotnet build failed"
+        lines = (r.stdout + r.stderr).strip().splitlines()
+        print("\n".join("      " + x for x in lines[-15:]))
+        errs = [x.strip() for x in lines if ": error " in x]
+        return False, C.hint("dotnet build failed" + (": " + errs[0][-200:] if errs else ""),
+                             output=(errs[:10] or lines[-15:]))
     built = glob.glob(os.path.join(REPO, "plugin", "src", "bin", "Release", "*", "SCHaptics.dll"))
     if not built:
         return False, "build output SCHaptics.dll not found"
@@ -433,6 +469,8 @@ def check(fn):
 def show_locations():
     for kind in ("rsi_launcher", "live_dir", "simhub_dir"):
         path, how, cands, problem = LOC[kind]
+        C.event("location", kind=kind, title=WL.KINDS[kind]["title"], path=path, how=how, problem=problem,
+                candidates=[{"path": x["path"], "sources": x["sources"]} for x in cands])
         print("%s found:" % WL.KINDS[kind]["title"])
         if not cands:
             print("  none")
@@ -451,19 +489,23 @@ def show_plan():
     for n, name, chk in DEPS:
         st, det = check(chk)
         dst.append(st)
+        C.emit_row("dep", n, name, st, det)
         print("  %-3s %-14s %-8s %s" % (n, name, st, det))
     print("Install steps:")
     states = []
     for n, name, chk, _ in STEPS:
         st, det = check(chk)
         states.append(st)
+        C.emit_row("step", n, name, st, det)
         print("  %-3s %-14s %-8s %s" % (n, name, st, det))
     print()
     if any(x != "DONE" for x in dst):
         print("RESULT: dependencies not met (%d of %d DONE); apply will change nothing until they are"
               % (dst.count("DONE"), len(dst)))
+        C.event("result", code=6, install_dir=INSTALL)
         return 6
     left = [x for x in states if x in ("TODO", "BLOCKED")]
+    C.event("result", code=0 if not left else 5, install_dir=INSTALL)
     print("RESULT: %s" % ("all steps DONE; next: py -3 \"%s\"" % os.path.join(INSTALL, "sc_verify_win.py")
                           if not left else "dependencies DONE; %d TODO, %d BLOCKED" % (states.count("TODO"), states.count("BLOCKED"))))
     return 0 if not left else 5
@@ -472,6 +514,8 @@ def show_plan():
 def do_apply(opts):
     if winproc.scan("starcitizen.exe"):
         print("REFUSED: StarCitizen.exe is running. Quit the game first.")
+        C.event("refused", why="game", detail="Star Citizen is running")
+        C.event("result", code=2)
         return 2
     resolve(opts, menu=True, force=opts.select)
     bad = [(n, name, check(chk)) for n, name, chk in DEPS]
@@ -480,7 +524,9 @@ def do_apply(opts):
         show_locations()
         print("Dependencies not met, nothing was changed:")
         for n, name, (st, det) in bad:
+            C.emit_row("dep", n, name, st, det)
             print("  %-3s %-14s %-8s %s" % (n, name, st, det))
+        C.event("result", code=6)
         return 6
     global MOTION_HW
     MOTION_HW, hw_how = MH.choose(opts.motion_hw, WL.load(), menu=True, force_menu=opts.select)
@@ -491,16 +537,7 @@ def do_apply(opts):
     print("Locations assigned (saved in %s):" % WL.CONFIG)
     print("  RSI Launcher: %s\n  LIVE:         %s\n  SimHub:       %s" % (RSI, LIVE or "(not found; only used for checks)", SIMHUB_DIR))
     print("  Motion hardware: %s (%s; optional)" % (MH.SHORT[MOTION_HW], hw_how))
-    for n, name, chk, act in STEPS:
-        st, det = check(chk)
-        if st == "TODO" and act:
-            print("  %-3s %-14s applying: %s" % (n, name, det))
-            ok, res = act()
-            print("  %-3s %-14s %s %s" % (n, name, "done:" if ok else "FAILED:", res))
-            if not ok:
-                print("Stopped at step %s. Nothing after it was changed." % n)
-                C.errlog_report("error", "installer step %s (%s) failed: %s" % (n, name, res))
-                break
+    C.apply_steps(STEPS, check, lambda act: act(), NEEDS)
     print()
     resolve(opts)
     return show_plan()

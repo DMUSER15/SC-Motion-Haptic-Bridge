@@ -34,6 +34,100 @@ DESC_NEEDLES = (b"dbox.proto.v1", b"IdentificationRequest", b"IdentificationResp
                 b"LiveMotionRequest", b"LiveMotionResponse")
 
 
+# ---------------------------------------------------------------- setup-program events (0.3.0)
+# The setup program (setup/wizard) runs the installers and verifiers with SCM_EVENTS=1 and reads
+# one JSON object per "@@SCM " line, next to the normal text (which is unchanged). A check or
+# action can attach what the setup program should offer to fix it (Hint) and output lines to
+# show (a compiler's errors, for example).
+EVENT_PREFIX = "@@SCM "
+
+
+def events_on():
+    return os.environ.get("SCM_EVENTS") == "1"
+
+
+def event(_ev, **kw):
+    """Print one machine-readable event line (only with SCM_EVENTS=1)."""
+    if not events_on():
+        return
+    kw["ev"] = _ev
+    try:
+        line = json.dumps(kw, ensure_ascii=True, default=str)
+    except (TypeError, ValueError):
+        line = json.dumps({"ev": _ev, "error": "unserialisable event"})
+    print(EVENT_PREFIX + line, flush=True)
+
+
+class Hint(str):
+    """A detail text that also says how the setup program can fix it (fixes: list of
+    {"action": ..., ...}) and output lines to show. Behaves exactly like the plain text."""
+    fixes = ()
+    output = ()
+
+
+def hint(text, *fixes, output=None):
+    h = Hint(text)
+    h.fixes = [f for f in fixes if f]
+    h.output = list(output or [])
+    return h
+
+
+def fixes_of(detail):
+    return list(getattr(detail, "fixes", ()) or ())
+
+
+def output_of(detail):
+    return list(getattr(detail, "output", ()) or ())
+
+
+def emit_row(group, n, name, state, detail):
+    """A dependency (group "dep") or install step (group "step") as the plan shows it."""
+    event("row", group=group, id=str(n), name=name, state=state, detail=str(detail), fixes=fixes_of(detail))
+
+
+def apply_steps(steps, state_of, act_of, needs, say=print):
+    """Run every TODO step that has an action (installer apply). steps: [(n, name, chk, act)];
+    state_of(chk) -> (state, detail); act_of(act) -> (ok, detail); needs: {n: (steps it needs)}.
+
+    A failed step no longer stops the steps after it (IN-1 / YG-2, 2026-12-01: a failed plugin
+    build hid that the later steps were never run). Only steps that need a failed (or skipped)
+    step are SKIPPED, and say so; the others still run. -> [(n, name, result, detail)] with
+    result done / failed / skipped; steps that were already DONE are not listed."""
+    out, bad = [], set()
+    for n, name, chk, act in steps:
+        st, det = state_of(chk)
+        if st != "TODO" or not act:
+            continue
+        blockers = [m for m in needs.get(n, ()) if m in bad]
+        if blockers:
+            det = "not run, because step %s %s" % (blockers[0], "failed" if any(
+                r[0] == blockers[0] and r[2] == "failed" for r in out) else "was not run")
+            say("  %-3s %-14s SKIPPED: %s" % (n, name, det))
+            event("apply", id=str(n), name=name, result="skipped", detail=det, after=str(blockers[0]))
+            out.append((n, name, "skipped", det))
+            bad.add(n)
+            continue
+        say("  %-3s %-14s applying: %s" % (n, name, det))
+        event("apply", id=str(n), name=name, result="running", detail=str(det))
+        try:
+            ok, res = act_of(act)
+        except Exception as e:  # noqa: BLE001  one step's crash is that step's failure
+            ok, res = False, "error: %s: %s" % (type(e).__name__, e)
+        say("  %-3s %-14s %s %s" % (n, name, "done:" if ok else "FAILED:", res))
+        event("apply", id=str(n), name=name, result="done" if ok else "failed", detail=str(res),
+              fixes=fixes_of(res), output=output_of(res))
+        out.append((n, name, "done" if ok else "failed", res))
+        if not ok:
+            bad.add(n)
+            errlog_report("error", "installer step %s (%s) failed: %s" % (n, name, res))
+    failed = [r for r in out if r[2] != "done"]
+    if failed:
+        say("")
+        say("NOT DONE (%d): %s" % (len(failed), "; ".join("step %s %s %s" % (r[0], r[1], r[2].upper()) for r in failed)))
+        say("The other steps ran. Fix the first one, then run apply again (DONE steps are not repeated).")
+    return out
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -422,6 +516,7 @@ class Report:
 
     def add(self, status, area, check, detail="", fix=""):
         self.rows.append((status, area, check, detail, fix))
+        event("check", status=status, area=area, check=check, detail=str(detail), fix=str(fix or ""))
         line = "  %-4s  %-10s %-34s %s" % (status, area, check, detail)
         print(line.rstrip(), flush=True)
         if fix and status in ("FAIL", "WARN"):
@@ -436,6 +531,7 @@ class Report:
     def summary(self):
         c = self.counts()
         verdict = "FAIL" if c.get("FAIL") else ("WARN" if c.get("WARN") else "PASS")
+        event("verdict", verdict=verdict, counts=c)
         print()
         print("RESULT: %s  (%d pass, %d warn, %d fail, %d info)" % (
             verdict, c.get("PASS", 0), c.get("WARN", 0), c.get("FAIL", 0), c.get("INFO", 0)))
@@ -453,6 +549,7 @@ class Report:
                     f.write("      fix: %s\n" % fix)
             c = self.counts()
             f.write("\n%s\n" % json.dumps(c))
+        event("report", path=p)
         return p
 
 

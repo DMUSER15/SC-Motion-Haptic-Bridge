@@ -1,5 +1,7 @@
 # Updates
 
+**Easiest:** start the setup program (SC-Motion-Setup.exe / SC-Motion-Setup) again. Its **Get ready** page checks your install for an update and applies it with the same rules as below (backups, YES for platform-movement changes, your `config/effects.json` kept), then repairs anything missing. It works for downloaded folders and git clones; a folder too old to update itself can be replaced with a fresh copy (the old folder is kept).
+
 The launcher checks for a newer release every time you start it ("Start StarCitizen - Motion Enabled" on Linux and Windows). It looks at the newest release on GitHub, pre-releases included, before anything else starts.
 
 | Situation | What you see |
