@@ -16,7 +16,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "471b3f1ba99b481cde180c36593a8d3ccff1ade4dddea5701a10b510c542b17c"
+   "sha256": "2bd884030fd7d33962cac70d4742cdd07ce81713cf9315940150fe104d7608ba"
   },
   "LICENSE": {
    "role": "doc",
@@ -24,7 +24,7 @@
   },
   "README.md": {
    "role": "doc",
-   "sha256": "4d5c93373d822791c3ca83160c79e16acb75ccd24e575e0655bb9ee6915d70d0"
+   "sha256": "e754a85113c903ee2eced7286d861f9cf22ea7efb7c31330753857f0a9db66ce"
   },
   "addons/catalog.json": {
    "role": "doc",
@@ -76,7 +76,7 @@
   },
   "docs/YAWVR.md": {
    "role": "doc",
-   "sha256": "a7b27009de2605a7fa36d0d0302e1433dae058f1e589ccd081718ee55748cb8c"
+   "sha256": "bd19ca281691c81163e945ef3867af6e507d38484cd76370695998d35d41d866"
   },
   "gui/panels.json": {
    "role": "setup",

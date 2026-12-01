@@ -1,10 +1,12 @@
-# YawVR GameLink output (testing branch, UNTESTED)
+# YawVR GameLink output (testing branch, not tested on a seat)
 
-> **Nobody has run this on a YawVR simulator, or on the YawVR Emulator.** It was written from
-> YawVR's published plugin interface and tested only on Linux with stand-ins: the plugin was
-> loaded by a test host that fed it real UDP posts, and the bridge's switching was tested on moved
-> ports. A YawVR seat rotates a person. Treat every first run as a test, follow
-> [First runs](#first-runs) and keep the E-stop within reach. Report what you see (issues welcome).
+> **Nobody has run this on a YawVR simulator, or on the YawVR Emulator, yet.** Checked in YawVR
+> GameLink 2.0 (Steam) on a clean Windows 11 PC without a seat (0.2.3-alpha.yawvr.3): GameLink
+> loads the plugin and lists "Star Citizen (SC Motion Bridge)", the plugin receives telemetry on its
+> port, and simulated Star Citizen telemetry moves the inputs in GameLink's Input Monitor in the
+> expected directions. How a seat moves from that is still untested. A YawVR seat rotates a person.
+> Treat every first run as a test, follow [First runs](#first-runs) and keep the E-stop within
+> reach. Report what you see (issues welcome).
 
 ## What it adds
 - A **YawVR GameLink plugin** (`plugin/yawvr`, a .NET 8 DLL) that gets Star Citizen telemetry from
@@ -120,7 +122,13 @@ Directions on a YawVR seat are not known yet. Use **Inverse** on a component whe
 4. Turn Yaw on only after steps 1–3. Check one 90° turn in game against the seat.
 
 ## Known gaps (testing branch)
-- Untested on GameLink, YawVR hardware and the Emulator. Proton/Wine support for GameLink is unknown.
+- **GameLink may show "Main Dispatcher unhandled exception! log: crashlog.txt" while its window
+  opens.** Close it and start GameLink again. It is rare: on the test PC once in 33 starts with
+  this plugin installed (0 in 33 without; too few to tell whether the plugin makes it more likely).
+  The error is inside GameLink's own plugin loading (`crashlog.txt` shows `System.InvalidOperationException:
+  Collection was modified` in `GameLink_WPF.ProcessWatcher`); no plugin code is in it. If it happens
+  often for you, please attach GameLink's `crashlog.txt` to an issue.
+- Untested on YawVR hardware and the Emulator. Proton/Wine support for GameLink is unknown.
 - `YawGLAPI.dll` is assumed to be in GameLink's folder (or up to 3 levels below). If the installer
   cannot find it, set `SC_GAMELINK_DIR`, or build by hand:
   `dotnet build plugin/yawvr/src/ScMotionYawVR.csproj -c Release -p:GameLinkLib=<folder with YawGLAPI.dll>`.
@@ -130,4 +138,4 @@ Directions on a YawVR seat are not known yet. Use **Inverse** on a component whe
   active output, but on a yawvr-only install they may still warn about SimHub.
 - The tee reads the tap files only when it starts.
 - An update does not rebuild the YawVR plugin. After an update that changes `plugin/yawvr` or `plugin/src/Effects.cs`, close GameLink and run the installer's `apply` again (step yawvr-plugin shows TODO).
-- GameLink loads plugins with MEF. MEF loading was not run here: only the reference assembly was available. The test host checks the same `[Export]` data by reflection.
+- GameLink loads plugins with MEF and reads the plugin's `Version` metadata as a decimal number (one dot only); `tests/test_yawvr_metadata.py` guards it.
