@@ -19,6 +19,7 @@ __pycache__/
 *.pyc
 
 # --- backups and local state
+/logs/
 *.bak
 *.bak.*
 *.orig

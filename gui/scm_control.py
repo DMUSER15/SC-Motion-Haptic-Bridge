@@ -33,6 +33,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -62,7 +63,14 @@ CAPTURE_RESTART_TEXT = (
     "of this game session (seen on 21 Nov).\n\nKeep capture server: only the bridge and the add-ons start "
     "again; the game stays connected (recommended).\nRestart everything: only if motion is already lost; "
     "then restart the game too.")
+LOGS_FOLDER = os.environ.get("SC_MOTION_LOGS_FOLDER") or os.path.join(REPO, "logs")   # Collect logs (Logs card)
+LOGS_PREFIX = "sc-motion-logs_"
+LOGS_KEEP = 10              # collections kept in LOGS_FOLDER (older ones are removed)
+LOG_COPY_MAX = 10_000_000   # bytes per file; a bigger log is copied from its end
+SECRET_EXT = (".crt", ".key", ".pem", ".pfx", ".p12", ".orig")   # never collected, wherever they are
+GAME_CHANNELS = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
 HB_STALL = 5.0          # seconds without a bridge status line while the bridge runs = not responding
+ANSWER_WAIT = 6.0       # before the launch notes: how long a just-started bridge may take to answer (CW-2)
 TASK_NAMES = {"start": "starting the motion pipeline", "stop": "stopping the motion pipeline",
               "simhub": "starting SimHub", "simhub-restart": "ending the stuck SimHub and starting it again",
               "game": "starting the RSI Launcher", "repair": "repairing", "wine": "cleaning up Wine",
@@ -248,6 +256,8 @@ class Control:
         self.child_warned = set()
         self.addons_warned = set()
         self.game_seen = False
+        self.started_at = None            # when this window last started the bridge (stop notes are newer)
+        self.answer_wait = ANSWER_WAIT
         self.st = {
             "pipeline": "idle",          # idle | starting | running | needs_decision | failed | stopped
             "pipeline_detail": "",
@@ -304,6 +314,24 @@ class Control:
             steps.append((name, status, text))
             self.st["steps"] = steps
         self.say("%s: %s" % (name, text))
+
+    # ---- one pipeline at a time (CW-1): sc_start.py PIPELINE OWNER
+    def claim(self, program="sc-control", wait=0.0):
+        """Become the program that runs the motion pipeline. -> (True, None) or (False, owner info). A launcher
+        without the lock (an older install) -> (True, None): nothing is detected, as before."""
+        fn = getattr(self.sc, "claim_pipeline", None)
+        if not callable(fn):
+            return True, None
+        return fn(program, wait)
+
+    def release(self):
+        fn = getattr(self.sc, "release_pipeline", None)
+        if callable(fn):
+            fn()
+
+    def owner_text(self, info):
+        fn = getattr(self.sc, "owner_text", None)
+        return fn(info) if callable(fn) else "another program"
 
     # ---- tasks
     def busy(self):
@@ -398,11 +426,40 @@ class Control:
             p = sc.STATE.get(key)
             if p is not None and p.poll() is not None and key not in self.child_warned:
                 self.child_warned.add(key)
+                note = self._stop_note(p)
+                if note:
+                    self._stopped_by_other(name, p, note)
+                    continue
                 self.say("WARNING: the %s has stopped (exit code %s); motion output has stopped. Use Restart "
                          "motion in this window (the game can keep running)." % (name, p.returncode))
                 sc.child_stopped(p, name, os.path.join(sc.LOG_DIR, log))
                 self._set(pipeline="failed", pipeline_detail="the %s stopped" % name)
         self.addons_warned = sc.check_addons(self.addons_warned)
+
+    def _stop_note(self, proc):
+        fn = getattr(self.sc, "stop_note_for", None)
+        if not callable(fn):
+            return None
+        try:
+            return fn(proc.pid, since=self.started_at)
+        except Exception:  # noqa: BLE001  a note that cannot be read = no note
+            return None
+
+    def _stopped_by_other(self, name, proc, note):
+        """CW-1: another program stopped our bridge / capture server on purpose (its stop note names the pid).
+        Not a crash: said plainly, recorded as a warning, and the pipeline shows "stopped"."""
+        when = time.strftime("%H:%M:%S", time.localtime(note.get("time") or time.time()))
+        text = ("the %s (pid %d) was stopped by another program at %s: %s (pid %s; %s). Motion output has stopped; "
+                "use Start motion here when you want it back." % (name, proc.pid, when, note.get("by") or "unknown",
+                                                                  note.get("by_pid"), note.get("why") or "no reason given"))
+        self.say("NOTE: " + text)
+        EL = getattr(self.sc, "EL", None)
+        if EL is not None and EL.current() is not None:
+            try:
+                EL.report("warning", text="control window: " + text)
+            except Exception:  # noqa: BLE001
+                pass
+        self._set(pipeline="stopped", pipeline_detail="stopped by another program (%s)" % (note.get("by") or "unknown"))
 
     def game_watch(self):
         """Follows the game for the rig check: once the game has run and the launcher is closed,
@@ -464,13 +521,28 @@ class Control:
         self.monitor_thread.start()
 
     # ---- the pipeline
+    def _capture_serves_game(self):
+        """-> True while Star Citizen runs and a capture server is up (ours or kept): stopping it now would cut
+        the game's motion connection for the rest of the game session."""
+        sc = self.sc
+        if not sc.scan(sc.GAME_EXE):
+            return False
+        srv = sc.STATE.get("server")
+        return (srv is not None and srv.poll() is None) or bool(sc.scan(*sc.CAPTURE_NEEDLES))
+
     def _fail(self, msg, trace=""):
         self._step("stopped", "fail", msg)
         EL = getattr(self.sc, "EL", None)
         if EL is not None and EL.current() is not None:
             EL.report("error", text=msg, trace=trace)
         try:
-            self.sc.cleanup()
+            if self._capture_serves_game():
+                # CW-3: a failed bridge (re)start must not take the game's capture server with it
+                self._stop_bridge_and_addons()
+                self._step("capture server", "warn", "kept running: Star Citizen is connected to it. Fix the problem, "
+                                                     "then Restart motion -> Keep capture server")
+            else:
+                self.sc.cleanup()
         except Exception as e:  # noqa: BLE001  the state below must still be set
             self.say("cleanup after the failure did not finish (%s: %s)" % (type(e).__name__, e))
         self._set(pipeline="failed", pipeline_detail=msg)
@@ -581,16 +653,20 @@ class Control:
         with self.lock:
             self.st["cert"]["override"] = not cert_ok
         self._step("certificate", "ok" if rc == 0 else "warn", self.st["cert"]["text"])
-        for needles, name in ((sc.BRIDGE_NEEDLES, "bridge"), (sc.CAPTURE_NEEDLES, "capture server")):
-            if keep and name == "capture server":
-                continue
-            for pid, _cmd in sc.scan(*needles):
-                self.say("stopping leftover %s (pid %d)" % (name, pid))
-                sc.stop_pid(pid, name)
         addons = sc.addon_commands()
-        for pid, name in sc.addon_leftovers(addons):
-            self.say("stopping leftover add-on %s (pid %d)" % (name, pid))
-            sc.stop_pid(pid, "add-on %s" % name)
+        if callable(getattr(sc, "stop_leftovers", None)):
+            # this window holds the pipeline lock, so these really are leftovers (their owner has exited)
+            sc.stop_leftovers(keep, addons, "left over from an earlier run (control window start)")
+        else:
+            for needles, name in ((sc.BRIDGE_NEEDLES, "bridge"), (sc.CAPTURE_NEEDLES, "capture server")):
+                if keep and name == "capture server":
+                    continue
+                for pid, _cmd in sc.scan(*needles):
+                    self.say("stopping leftover %s (pid %d)" % (name, pid))
+                    sc.stop_pid(pid, name)
+            for pid, name in sc.addon_leftovers(addons):
+                self.say("stopping leftover add-on %s (pid %d)" % (name, pid))
+                sc.stop_pid(pid, "add-on %s" % name)
         busy = [x for x in ((None if keep else sc.listening("tcp", sc.CAPTURE_PORT_TCP)),
                             sc.listening("udp", sc.BRIDGE_PORT_UDP)) if x]
         if busy:
@@ -628,6 +704,7 @@ class Control:
         sc = self.sc
         if addons is None:
             addons = sc.addon_commands()
+        self.started_at = time.time()
         brg, _ = sc.start_logged(sc.BRIDGE_CMD, "bridge", "bridge.log")
         sc.STATE["bridge"] = brg
         if not self._wait(lambda: sc.listening("udp", sc.BRIDGE_PORT_UDP), brg, "bridge", "bridge.log", 10):
@@ -804,6 +881,19 @@ class Control:
             why.append("missing %s" % self.sc.SC_LAUNCH)
         return why
 
+    def await_bridge_answer(self, timeout=None):
+        """CW-2: the launcher is started right after the bridge; the monitor (every 2 s) may not have seen the new
+        bridge yet, and its first status line takes about a second. Probe now and give a bridge that runs up to
+        `timeout` s to answer, so the launch note only reports a real problem. -> the bridge light."""
+        timeout = self.answer_wait if timeout is None else timeout
+        end = time.monotonic() + timeout
+        while True:
+            s = self.probe()
+            light = s["bridge"]["light"]
+            if s["pipeline"] != "running" or light in ("green", "blue") or time.monotonic() >= end:
+                return light
+            time.sleep(0.25)
+
     def launch_notes(self, snap=None):
         """Things worth knowing before a launch that do not stop it."""
         s = snap if snap is not None else self.snapshot()
@@ -841,6 +931,7 @@ class Control:
                 self.say("could not start sc-launch.sh (%s)" % e)
                 return False
             self.say("started sc-launch.sh (pid %d); its own log is sc-launch.log in the game prefix" % p.pid)
+        self.await_bridge_answer()
         for n in self.launch_notes():
             self.say("note: " + n)
         if not self.st["cert"].get("check") in (0, 9, None):
@@ -942,6 +1033,199 @@ class Control:
             except Exception:  # noqa: BLE001
                 pass
         return [(lab, p) for lab, p in out if os.path.isfile(p)]
+
+    # ---- Collect logs (Logs card): everything a bug report needs, in one folder and one zip
+    def _game_folders(self):
+        """The game's channel folders (LIVE, PTU, ...) that exist: Game.log and LiveMotionConnector.log live there."""
+        if self.platform == "windows":
+            bases = [os.path.join(os.environ.get("ProgramFiles") or r"C:\Program Files", "Roberts Space Industries", "StarCitizen")]
+            lp = getattr(self.sc, "RSI_LAUNCHER", "") or ""
+            if lp:     # ...\Roberts Space Industries\RSI Launcher\RSI Launcher.exe -> ...\StarCitizen
+                bases.append(os.path.join(os.path.dirname(os.path.dirname(lp)), "StarCitizen"))
+        else:
+            bases = [os.path.join(getattr(self.sc, "GAME_PREFIX", "") or "", "drive_c", "Program Files",
+                                  "Roberts Space Industries", "StarCitizen")]
+        out = []
+        for b in bases:
+            for ch in GAME_CHANNELS:
+                f = os.path.join(b, ch)
+                if os.path.isdir(f) and f not in out:
+                    out.append(f)
+        return out
+
+    def log_files_to_collect(self):
+        """-> [(subfolder, path)] of every log worth sending with a bug report (existing files only)."""
+        sc = self.sc
+        found = []
+
+        def add(sub, path):
+            if path and os.path.isfile(path) and not path.lower().endswith(SECRET_EXT):
+                found.append((sub, path))
+        try:
+            for n in sorted(os.listdir(sc.LOG_DIR)):
+                if n != "pipeline.lock":          # the lock is empty; owner / stop notes are kept
+                    add("launch", os.path.join(sc.LOG_DIR, n))
+        except OSError:
+            pass
+        EL = getattr(sc, "EL", None)
+        if EL is not None:
+            try:
+                for path, _m in EL.list_logs()[:20]:
+                    add("errors", path)
+            except Exception:  # noqa: BLE001
+                pass
+        verify = os.path.join(os.path.dirname(sc.LOG_DIR), "verify")
+        try:
+            for n in sorted(os.listdir(verify), key=lambda n: -mtime(os.path.join(verify, n)))[:5]:
+                add("verify", os.path.join(verify, n))
+        except OSError:
+            pass
+        add("simhub", getattr(sc, "SIMHUB_LOG", None))
+        if self.platform != "windows":
+            add("game", os.path.join(getattr(sc, "GAME_PREFIX", "") or "", "sc-launch.log"))
+        for folder in self._game_folders():
+            ch = os.path.basename(folder)
+            for n in ("LiveMotionConnector.log", "Game.log"):
+                add("game/" + ch, os.path.join(folder, n))
+        if self.profile is not None and hasattr(self.profile, "log_sources"):
+            try:
+                for _lab, path in self.profile.log_sources():
+                    add("other", path)
+            except Exception:  # noqa: BLE001
+                pass
+        seen, out = set(), []
+        for sub, path in found:
+            key = os.path.normcase(os.path.realpath(path))
+            if key not in seen:
+                seen.add(key)
+                out.append((sub, path))
+        return out
+
+    def _version_text(self):
+        try:
+            with open(os.path.join(REPO, "release.json"), encoding="utf-8") as f:
+                v = json.load(f).get("version")
+            if v:
+                return str(v)
+        except (OSError, ValueError, AttributeError):
+            pass
+        if os.path.isdir(os.path.join(REPO, ".git")):
+            try:
+                r = subprocess.run(["git", "-C", REPO, "describe", "--tags", "--always", "--dirty"], capture_output=True,
+                                   text=True, timeout=10, stdin=subprocess.DEVNULL)
+                if r.returncode == 0 and r.stdout.strip():
+                    return "git " + r.stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        return "unknown"
+
+    def _summary_text(self, copied, skipped):
+        s = self.snapshot()
+        owner = None
+        fn = getattr(self.sc, "pipeline_owner", None)
+        if callable(fn):
+            try:
+                owner = fn()
+            except Exception:  # noqa: BLE001
+                owner = None
+        lines = ["Star Citizen motion - logs collected %s" % time.strftime("%Y-%m-%d %H:%M:%S"),
+                 "version:   %s" % self._version_text(),
+                 "platform:  %s (%s), Python %s" % (self.platform, sys.platform, sys.version.split()[0]),
+                 "folder:    %s" % REPO,
+                 "pipeline:  %s %s" % (s["pipeline"], s.get("pipeline_detail") or ""),
+                 "held by:   %s" % (self.owner_text(owner) if owner else "nobody"),
+                 "bridge:    %s (%s)" % (s["bridge"]["light"], s["bridge"]["text"]),
+                 "certs:     %s; TLS self-test %s" % (s["cert"]["text"], s["cert"].get("selftest")),
+                 "simhub:    %s (%s)" % (s["simhub"]["light"], s["simhub"]["text"]),
+                 "game:      %s (%s)" % (s["game"]["light"], s["game"]["text"]),
+                 "add-ons:   %s" % (", ".join("%s %s" % (n, "running" if a else "stopped") for n, a in s["addons"]) or "none"),
+                 "", "start-up steps:"]
+        lines += ["  %-6s %s: %s" % (st, n, t) for n, st, t in s["steps"]] or ["  (none)"]
+        lines += ["", "files (%d):" % len(copied)] + ["  %s  <- %s%s" % (rel, src, note) for rel, src, note in copied]
+        if skipped:
+            lines += ["", "not copied:"] + ["  %s (%s)" % (p, why) for p, why in skipped]
+        return "\n".join(lines) + "\n"
+
+    README_TEXT = (
+        "Logs of the Star Citizen motion bridge, for a bug report.\n\n"
+        "summary.txt   what the control window showed when these were collected, and where each file came from\n"
+        "window.txt    the control window's messages of this session\n"
+        "launch/       bridge, capture server, SimHub (Linux) and add-on logs of the last starts\n"
+        "errors/       the project's error and crash logs (newest 20)\n"
+        "verify/       the newest verifier reports\n"
+        "simhub/       SimHub's own log (SimHub.txt)\n"
+        "game/         the game's LiveMotionConnector.log and Game.log (per game channel), sc-launch.log (Linux)\n\n"
+        "Before you share: these files can contain your user name (in folder paths), your Star Citizen handle\n"
+        "(Game.log) and your PC's name. Certificates and keys are never collected. Logs bigger than 10 MB are\n"
+        "copied from their end.\n")
+
+    def collect_logs(self, dest=None):
+        """Copy every log (log_files_to_collect) into <bridge folder>/logs/sc-motion-logs_<time>/ and zip it next to it.
+        -> {"folder", "zip" (or None), "files": n, "skipped": [(path, why)]}. Keeps the newest LOGS_KEEP collections."""
+        dest = dest or LOGS_FOLDER
+        stamp = time.strftime("%Y-%m-%d_%H%M%S")
+        folder = os.path.join(dest, LOGS_PREFIX + stamp)
+        n = 1
+        while os.path.exists(folder):
+            n += 1
+            folder = os.path.join(dest, "%s%s-%d" % (LOGS_PREFIX, stamp, n))
+        os.makedirs(folder)
+        copied, skipped, names = [], [], set()
+        for sub, src in self.log_files_to_collect():
+            rel = os.path.join(sub, os.path.basename(src))
+            base, ext = os.path.splitext(rel)
+            k = 1
+            while rel.lower() in names:
+                k += 1
+                rel = "%s_%d%s" % (base, k, ext)
+            names.add(rel.lower())
+            target = os.path.join(folder, rel)
+            try:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                size = os.path.getsize(src)
+                note = ""
+                if size > LOG_COPY_MAX:
+                    with open(src, "rb") as fi, open(target, "wb") as fo:
+                        fi.seek(size - LOG_COPY_MAX)
+                        fo.write(fi.read())
+                    note = " (last %d MB of %.0f MB)" % (LOG_COPY_MAX // 1_000_000, size / 1e6)
+                else:
+                    shutil.copy2(src, target)
+                copied.append((rel.replace(os.sep, "/"), src, note))
+            except OSError as e:
+                skipped.append((src, str(e)))
+        _n, lines = self.lines_since(0)
+        with open(os.path.join(folder, "window.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        with open(os.path.join(folder, "README.txt"), "w", encoding="utf-8") as f:
+            f.write(self.README_TEXT)
+        with open(os.path.join(folder, "summary.txt"), "w", encoding="utf-8") as f:
+            f.write(self._summary_text(copied, skipped))
+        try:
+            zpath = shutil.make_archive(folder, "zip", root_dir=dest, base_dir=os.path.basename(folder))
+        except (OSError, ValueError) as e:
+            zpath = None
+            skipped.append(("(zip)", str(e)))
+        self._prune_collections(dest)
+        self._set(logs_collected={"folder": folder, "zip": zpath, "files": len(copied), "time": time.time()})
+        self.say("logs collected: %d files in %s%s%s" % (len(copied), folder, (" and %s" % zpath) if zpath else "",
+                                                         ("; not copied: %d (see summary.txt)" % len(skipped)) if skipped else ""))
+        return {"folder": folder, "zip": zpath, "files": len(copied), "skipped": skipped}
+
+    def _prune_collections(self, dest):
+        try:
+            names = sorted(n for n in os.listdir(dest) if n.startswith(LOGS_PREFIX))
+        except OSError:
+            return
+        stamps = sorted({n[:-4] if n.endswith(".zip") else n for n in names})
+        for old in stamps[:-LOGS_KEEP]:
+            p = os.path.join(dest, old)
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p, ignore_errors=True)
+            try:
+                os.remove(p + ".zip")
+            except OSError:
+                pass
 
     def latest_log(self):
         logs = self.log_sources()
@@ -1123,7 +1407,6 @@ class Control:
     def restart_bridge_for_addons(self, why="add-ons changed"):
         """Restart only the bridge and the add-ons, so the bridge reads the tap files again. The capture server
         keeps running (the game stays connected); motion pauses while the bridge restarts. -> True when done."""
-        sc = self.sc
         if self.st.get("pipeline") != "running":
             self.say("bridge not restarted: motion is not running")
             return False
@@ -1150,6 +1433,7 @@ class Control:
         end = time.monotonic() + 5
         while sc.listening("udp", sc.BRIDGE_PORT_UDP) and time.monotonic() < end:
             time.sleep(0.2)
+        self.started_at = time.time()
         brg, _ = sc.start_logged(sc.BRIDGE_CMD, "bridge", "bridge.log")
         sc.STATE["bridge"] = brg
         end = time.monotonic() + 10

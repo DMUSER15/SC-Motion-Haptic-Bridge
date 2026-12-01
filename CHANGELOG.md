@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3-alpha.yawvr.2 (testing branch `yawvr-testing`, UNTESTED, no release)
+
+> **Not tested on a YawVR simulator or the YawVR Emulator yet.** The same first-run rules as 0.2.3-alpha.yawvr.1 apply (below; [docs/YAWVR.md](docs/YAWVR.md)).
+
+### YawVR GameLink plugin builds again (Windows tester)
+- The installer's step 14 (yawvr-plugin) stopped with "dotnet build failed" on a real PC, so steps 15 (tap) and 16 (motion output) never ran. The plugin used `ConfigValidator.PortRange`, which is in YawVR's source code on GitHub but not in the `YawGLAPI.dll` that comes with Steam GameLink. The plugin now has its own port check. Checked by building against the Steam `YawGLAPI.dll`: 0 errors, 0 warnings.
+- If you changed `plugin\yawvr\src\StarCitizenPlugin.cs` by hand to get past this, put it back before updating: `git checkout -- plugin\yawvr\src\StarCitizenPlugin.cs`. Then run the installer's `apply` again (same `--outputs` as before).
+
+### Fixes from the coming 0.2.3-alpha
+- One control window at a time; the terminal launcher and the window no longer stop each other's motion; motion kept when a bridge restart fails while the game runs; Linux terminal launcher **[k]eep** no longer stops the bridge after 5 s; the Windows terminal launcher asks keep / restart / quit too; no false "bridge is not answering" at start-up; **Collect logs** on the Logs card. Details in the 0.2.3-alpha section below.
+- Control-window update of a git clone: a changed `config/effects.json` no longer blocks the update; your copy is kept. This works from the update after the one that installs it.
+
 ## 0.2.3-alpha.yawvr.1 (testing branch `yawvr-testing`, UNTESTED, no release)
 
 > **Not tested on a YawVR simulator or the YawVR Emulator.** Tested on Linux with stand-ins only. **Motion path changed** (the tee decides which output gets motion): first run with nobody in the rig and motion power off, then nobody in the rig with power on, then a person. Read [docs/YAWVR.md](docs/YAWVR.md).
@@ -31,6 +43,16 @@ Includes the certificate repair of 0.2.2-alpha.1. The motion values do not chang
 
 ### Capture server guard
 - With Star Citizen running and a capture server already up, **Start / Restart motion** no longer stop it: the bridge card asks **Keep capture server** (only the bridge and add-ons start again; the game stays connected) or **Restart everything…**. The game does not reconnect to a new capture server, so a restart there meant no motion until the game was restarted. **Stop motion** and closing the window while the game runs say so before they stop anything (closing defaults to No). An update check that cannot reach GitHub is a note in the window, no longer an error-log entry. The terminal launcher asks the same (`[k]eep / [r]estart / [q]uit`; no terminal: keep; `SC_START_CAPTURE_WITH_GAME`).
+
+### One control window at a time; motion kept on failures
+- Opening the control window a second time used to stop the first window's bridge and capture server as "leftovers"; the first window then reported "The bridge stopped during play" and the game lost its motion connection (found by a Windows tester). Now the window and the terminal launcher run the pipeline one at a time (`lm_capture/launch/pipeline.lock`): a second window does not open and brings the open one to the front, and the terminal launcher refuses while the window runs (and the other way round). If something else stops the window's bridge (`sc_start.py stop`), the window says which program stopped it instead of reporting a crash.
+- A bridge start or restart that fails while Star Citizen runs now stops only the bridge and the add-ons; the capture server the game is connected to keeps running.
+- Terminal launcher (Linux): after **[k]eep** the capture server, the launcher stopped the bridge about 5 s later with an error (the kept server was not watched correctly). Fixed.
+- Terminal launcher (Windows): now asks the same keep / restart / quit question when Star Citizen is running and a capture server is up (it always restarted it).
+- No more "note: the bridge is not answering (not running)" right after the start: the window gives a bridge that has just started a few seconds to answer before the RSI Launcher note.
+
+### Collect logs
+- **Collect logs** on the Logs card copies every log (bridge, capture server, add-ons, SimHub, error logs, verifier reports, the game's `LiveMotionConnector.log` and `Game.log`) and a status summary into `logs/` in the bridge folder, as a folder and a `.zip` to attach to a bug report, and opens the folder. Certificates and keys are never collected; the files can contain your user name and game handle.
 
 ### Bridge 4.3.3 / 4.3.4: the ship name when no enter-vehicle event came
 - Spawning straight into a seat (Arena Commander) or starting the bridge after sitting down sends no enter-vehicle event, so the bridge sent `SC_UnknownVehicle` (SimHub picked its default profile) until you left the seat and sat down again. The bridge now takes the ship id from the game's local telemetry (`vehicle.state.class_name`, when it is readable) as soon as you are seated, records it like an enter-vehicle event (vehicles file, size / kind from the next vehicle frame) and keeps it until you leave the seat. Read in its own thread with `scripts/sclt.py`; never delays motion output. `LM_LT=0` turns it off. No motion values change.

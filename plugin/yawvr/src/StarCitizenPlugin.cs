@@ -27,8 +27,12 @@ namespace StarCitizenHaptics
 {
     public struct Config
     {
+        // Our own port pattern (1-65535 and 0): Steam GameLink's YawGLAPI.dll has no ConfigValidator.PortRange
+        // (only YawVR's GitHub source does; YG-1, build error CS0117 on a tester's PC).
+        const string PortRegex = @"^([0-9]{1,4}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$";
+
         [Info(Name = "UDP port", Description = "Tap port the SC Motion bridge sends to. The installer writes taps.d/yawvr.json with the same port (default 61705).",
-              RegexValidator = ConfigValidator.PortRange)]
+              RegexValidator = PortRegex)]
         public int Port = 61705;
 
         [Info(Name = "Effects file", Description = "effects.json for the vibration. Empty = the SC Haptics effects.json (sc_haptics folder of your home), else the built-in defaults.")]

@@ -215,6 +215,11 @@ def cmd_gui():
 
 def cmd_stop():
     os.makedirs(LOG_DIR, exist_ok=True)
+    owner = S.pipeline_owner()
+    if owner:
+        S.say("note: %s runs the motion pipeline; it will show that this command stopped it" % S.owner_text(owner))
+    S.note_stop([pid for needles in (S.BRIDGE_NEEDLES, S.CAPTURE_NEEDLES) for pid, _c in S.scan(*needles)]
+                + [pid for pid, _n in S.addon_leftovers()], "sc_start_win.py stop")
     for needles, name in ((S.BRIDGE_NEEDLES, "bridge"), (S.CAPTURE_NEEDLES, "capture server")):
         for pid, cmd in S.scan(*needles):
             S.say("stopping %s (pid %d)" % (name, pid))
@@ -253,6 +258,10 @@ def main():
     note = control_window_entry()
     if note:
         S.say(note)
+    ok, owner = S.claim_pipeline("sc_start_win")   # one pipeline at a time (sc_start.py PIPELINE OWNER)
+    if not ok:
+        S.fail("%s is running the motion pipeline; nothing was stopped or started. Use that one (control "
+               "window: Restart motion), or close it first." % S.owner_text(owner), level="warning")
 
     outputs, active_out, out_text = S.motion_outputs()
     use_simhub = "simhub" in outputs
@@ -280,15 +289,10 @@ def main():
     S.say("game already running: %s   SimHub already running: %s" % (
         "yes" if game_running else "no", "yes" if simhub_running else "no"))
 
-    for needles, name in ((S.BRIDGE_NEEDLES, "bridge"), (S.CAPTURE_NEEDLES, "capture server")):
-        for pid, cmd in S.scan(*needles):
-            S.say("stopping leftover %s (pid %d)" % (name, pid))
-            stop_pid(pid, name)
+    keep_server = S.capture_guard(game_running)    # the game does not reconnect to a new capture server
     addons = S.addon_commands()
-    for pid, name in S.addon_leftovers(addons):
-        S.say("stopping leftover add-on %s (pid %d)" % (name, pid))
-        stop_pid(pid, "add-on %s" % name)
-    busy_tcp = S.listening("tcp", S.CAPTURE_PORT_TCP)
+    S.stop_leftovers(keep_server, addons, "left over from an earlier run (terminal launcher start)")
+    busy_tcp = "" if keep_server else S.listening("tcp", S.CAPTURE_PORT_TCP)
     busy_udp = S.listening("udp", S.BRIDGE_PORT_UDP)
     if busy_tcp or busy_udp:
         print(busy_tcp)
@@ -297,12 +301,17 @@ def main():
         S.fail("port %d/tcp or %d/udp is in use by %s. If that is D-BOX's Motion Engine, see "
                "docs/INSTALL-WINDOWS.md (port 61666)" % (S.CAPTURE_PORT_TCP, S.BRIDGE_PORT_UDP, who or "another program"))
 
-    srv, srv_log = S.start_logged(S.CAPTURE_CMD, "capture server", "capture_server.log")
-    S.STATE["server"] = srv
-    S.wait_for(lambda: S.listening("tcp", S.CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
-    S.say("capture server listening on 127.0.0.1:%d" % S.CAPTURE_PORT_TCP)
-    if not S.cert_gate("selftest", "self-test"):
-        S.STATE["cert_ok"] = False
+    srv = srv_log = None
+    if keep_server:
+        S.say("capture server kept running (pid %s): the game stays connected; TLS self-test skipped" %
+              ", ".join(str(pid) for pid, _c in S.scan(*S.CAPTURE_NEEDLES)))
+    else:
+        srv, srv_log = S.start_logged(S.CAPTURE_CMD, "capture server", "capture_server.log")
+        S.STATE["server"] = srv
+        S.wait_for(lambda: S.listening("tcp", S.CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
+        S.say("capture server listening on 127.0.0.1:%d" % S.CAPTURE_PORT_TCP)
+        if not S.cert_gate("selftest", "self-test"):
+            S.STATE["cert_ok"] = False
 
     brg, brg_log = S.start_logged(S.BRIDGE_CMD, "bridge", "bridge.log")
     S.STATE["bridge"] = brg
@@ -387,11 +396,15 @@ def main():
     stop_at = None
     while True:
         time.sleep(5)
-        if not warned and (brg.poll() is not None or srv.poll() is not None):
+        srv_gone = srv.poll() is not None if srv is not None else not S.scan(*S.CAPTURE_NEEDLES)
+        if not warned and (brg.poll() is not None or srv_gone):
             which = "bridge" if brg.poll() is not None else "capture server"
             S.say("WARNING: the %s has stopped; motion output has stopped. Start this again to "
                   "restart it (the game keeps running)." % which)
-            S.child_stopped(brg, "bridge", brg_log) if which == "bridge" else S.child_stopped(srv, "capture server", srv_log)
+            if which == "bridge" or srv is not None:
+                S.child_stopped(brg, "bridge", brg_log) if which == "bridge" else S.child_stopped(srv, "capture server", srv_log)
+            elif S.EL is not None:
+                S.EL.report("error", text="the kept capture server (not started by this run) has stopped")
             warned = True
         addons_warned = S.check_addons(addons_warned)
         now = bool(S.scan(S.GAME_EXE))

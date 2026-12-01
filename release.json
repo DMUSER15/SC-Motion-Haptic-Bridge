@@ -12,11 +12,11 @@
   },
   ".gitignore": {
    "role": "doc",
-   "sha256": "690c478e284b0a9638d008c09c553df29dc3fdeb1f93b6c239b6777ed817bd14"
+   "sha256": "a7a3081b3363c29c3d7c175fa36e93771c1633435fa18c2a6672489552252187"
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "817ca9b91c712b1e298318383580f33a1570187b9f64cd2b12eab38688af6975"
+   "sha256": "fbe4d954597c1e258569cb29c4c455977f43cda0aa96e3bfd34e555bba9e18b0"
   },
   "LICENSE": {
    "role": "doc",
@@ -52,7 +52,7 @@
   },
   "docs/CONTROL-WINDOW.md": {
    "role": "doc",
-   "sha256": "ff8845cb58bdfad8abdc3e016083b99b881fdc210394fbf4d3141f094edd6c2f"
+   "sha256": "739f7c8e96b9978e31e49ae32c3396441c84e35123abee245b8de2f690a365e8"
   },
   "docs/INSTALL-LINUX.md": {
    "role": "doc",
@@ -96,7 +96,7 @@
   },
   "gui/panels/p_logs.py": {
    "role": "setup",
-   "sha256": "b4cf708367e785e58742650fa72ee0724028c5beea91077e244f084b6ab6853b"
+   "sha256": "cb37e12db704a4f5354d78d81db0f3eab0174cdf9f7d40b869874413c9f03007"
   },
   "gui/panels/p_mfd.py": {
    "role": "setup",
@@ -120,15 +120,15 @@
   },
   "gui/sc_control.py": {
    "role": "setup",
-   "sha256": "85d64964a7a6038e3ee0974d6ffbb5a9b3c15075dcc00b543d42a4c0a13c5052"
+   "sha256": "dbfe29b709cac23536e6f67968d0784076eac33ee7e5f03469c67268837dc73f"
   },
   "gui/scm_appupdate.py": {
    "role": "setup",
-   "sha256": "8c67ada261110ac67a1e6f69c2767d0f0d851e466f0ec0a8691ef59a1ea2b0ee"
+   "sha256": "b6eb0dce520a1ff07edcf50ee757d1eca2d3795454f2a68b391d745e04426c0b"
   },
   "gui/scm_control.py": {
    "role": "setup",
-   "sha256": "f92e21ecea7cf69e2a98bd0624738b6a8580bd922482244d177bce00f87cdc0a"
+   "sha256": "9e5b30ec528b4d4527c4e4971c3da71d781f41971a5c0f0067e3332560f50784"
   },
   "gui/scm_ltcheck.py": {
    "role": "setup",
@@ -140,7 +140,7 @@
   },
   "gui/window.py": {
    "role": "setup",
-   "sha256": "e6bd704e6cde75e2e9bb5b9bcfe3f9edd0994a690d21c33b9ed8b1d98bec351e"
+   "sha256": "ed122187b0bf9b9716ac9bfa6c2139c6451ed5b4dc9c586ad276a0857c4a9b43"
   },
   "plugin/README.md": {
    "role": "plugin",
@@ -192,7 +192,7 @@
   },
   "plugin/yawvr/src/StarCitizenPlugin.cs": {
    "role": "plugin",
-   "sha256": "6c1bd8dd4bcdf396b166fa65ef19a39595a93af66ef222f986d87479bb467403"
+   "sha256": "217f7a98035acdae13b282ae1e26cbd159d1cc24dbc8750d6ca946e0d559c3ea"
   },
   "plugin/yawvr/src/default.yawglprofile": {
    "role": "plugin",
@@ -264,7 +264,7 @@
   },
   "scripts/sc_start.py": {
    "role": "runtime",
-   "sha256": "f5885033a9eb7254c1785d614b4d0eda14b83dda6e43968e171ffd3da84a91f4"
+   "sha256": "599618eb2498414abf6bda35556f97bc405b41693f473081c5063ecc244c6064"
   },
   "scripts/sclt.py": {
    "role": "runtime",
@@ -380,7 +380,7 @@
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
-   "sha256": "f18809b02a2d957e3ed896421195d4fa99bb29b3e2b6e9ff99c99a927c848313"
+   "sha256": "b01859a4e0e1465f1f3debfaeb2aa6fd70d900637ca80d77d89c43dfe0bc887a"
   },
   "setup/windows/sc_verify_win.py": {
    "role": "setup",
@@ -425,6 +425,6 @@
  },
  "motion_values_changed": true,
  "name": "SC-Motion-Haptic-Bridge",
- "tag": "v0.2.3-alpha.yawvr.1",
- "version": "0.2.3-alpha.yawvr.1"
+ "tag": "v0.2.3-alpha.yawvr.2",
+ "version": "0.2.3-alpha.yawvr.2"
 }
