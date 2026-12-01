@@ -266,7 +266,7 @@ def ff_merge_keeping(root, keep, say):
 # ------------------------------------------------------------------ the apps
 def app_record(app_id, title, **kw):
     d = {"id": app_id, "title": title, "installed": True, "kind": "", "where": "", "current": None,
-         "url": "", "release_url": "", "changes": "",
+         "url": "", "release_url": "", "changes": "", "setup_needed": None,
          "available": None, "update": False, "summary": [], "motion": False, "motion_files": [],
          "needs_simhub_closed": False, "blocked": None, "problem": None, "notes": []}
     d.update(kw)
@@ -289,14 +289,22 @@ def check_bridge(repo=REPO):
         return rec
     if loc["kind"] in ("release", "git-public"):
         rec = app_record("bridge", "Motion bridge (SC Motion Haptic Bridge)", kind=loc["kind"], where=loc["root"],
-                         current=loc["version"], url="https://github.com/%s" % U.REPO_SLUG)
+                         current=loc["version"], url="https://github.com/%s" % U.REPO_SLUG, notes=[])
         try:
-            rel = U.latest_release()
+            if hasattr(U, "release_choice"):
+                rel, newer = U.release_choice(loc["version"])
+            else:   # an older scm_update next to a newer window (cannot happen after an update; tests)
+                rel, newer = U.latest_release(), None
         except Exception as e:  # noqa: BLE001
             rec["problem"] = "GitHub not reachable (%s)" % getattr(e, "reason", e)
             return rec
+        if newer is not None:
+            # a newer release line (X.Y.0) comes with its own setup program: not installed in place
+            rec["setup_needed"] = {"version": newer.get("tag_name"), "url": U.release_page(newer)}
+            rec["notes"] = ["%s is out: it comes with a new setup program (download it from its release page and "
+                            "run it; your effects and settings are kept)" % newer.get("tag_name")]
         if rel is None or not version_newer(rel.get("tag_name"), loc["version"]):
-            rec["available"] = rel.get("tag_name") if rel else None
+            rec["available"] = rel.get("tag_name") if rel else (newer.get("tag_name") if newer else loc["version"])
             return rec
         tag = rel["tag_name"]
         try:
@@ -314,7 +322,8 @@ def check_bridge(repo=REPO):
         mfiles = [p for p, r, _ in changes if r in U.MOTION_ROLES]
         rec.update(motion=bool(mfiles) or bool(remote.get("motion_values_changed")), motion_files=mfiles,
                    needs_simhub_closed=any(r == "simdef" or p.startswith("plugin/src/") for p, r, _ in changes),
-                   notes=["%d file(s) change" % len(changes)], _loc=loc, _tag=tag, _remote=remote, _changes=changes)
+                   notes=["%d file(s) change" % len(changes)] + rec.get("notes", []), _loc=loc, _tag=tag,
+                   _remote=remote, _changes=changes)
         return rec
     return app_record("bridge", "Motion bridge (SC Motion Haptic Bridge)", kind=loc["kind"], where=loc.get("root") or "",
                       problem=loc["detail"])

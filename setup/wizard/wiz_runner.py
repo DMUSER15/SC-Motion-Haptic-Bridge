@@ -82,17 +82,24 @@ def processes():
     return out
 
 
-def running(*needles):
-    """Processes whose name or command line contains one of needles (lower case)."""
+def running(*needles, program_only=False):
+    """Processes whose name or command line contains one of needles (lower case). program_only: only
+    the process name and its own program path count, not its arguments (VM run 2026-12-01: msedge,
+    msedgewebview2 and the RSI Launcher were listed as D-BOX programs because an argument named a
+    D-BOX folder)."""
     needles = [n.lower() for n in needles]
     hits = []
     for pid, name, argv in processes():
         if pid == os.getpid():
             continue
-        text = " ".join([name or ""] + list(argv or [])).lower()
+        parts = [name or ""] + (list(argv or [])[:1] if program_only else list(argv or []))
+        text = " ".join(parts).lower()
         if any(n in text for n in needles):
             hits.append({"pid": pid, "name": name or (argv[0] if argv else "")})
     return hits
+
+
+DBOX_NEEDLES = ("haptisync", "d-box", "dbox", "motionengine", "motion engine", "livemotion")
 
 
 def tcp_states(port):
@@ -169,8 +176,7 @@ def cmd_live(repo):
     bridge = running("lm_simhub4t.py", "lm_simhub4.py", "lm_simhub3t.py")
     game = running("starcitizen.exe")
     simhub = running("simhubwpf.exe")
-    dbox = [p for p in running("haptisync", "d-box", "dbox", "motionengine", "motion engine", "livemotion")
-            if "lm_" not in p["name"].lower()]
+    dbox = [p for p in running(*DBOX_NEEDLES, program_only=True) if "lm_" not in p["name"].lower()]
     rx = newest_rx(os.path.join(HOME, "lm_capture", "launch"))
     emit("live", port=port, listening=listen, connected=est > 0, connections=est,
          capture=capture, bridge=bridge, game=game, simhub=simhub, dbox=dbox, rx=rx)

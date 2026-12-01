@@ -5,8 +5,8 @@ check it, start SimHub, wait for the rig, then start the RSI Launcher.
     py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py         start everything
     py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py stop    stop a capture server / bridge left running
     py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py rollback    undo the newest update (asks first)
-    py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py gui     open the control window instead (needs PySide6;
-                                                          Start menu: "Star Citizen Motion - Control window")
+    py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py gui     open Motion Bridge Control instead (needs PySide6;
+                                                          Start menu: "Motion Bridge Control")
 
 Same order and checks as sc_start.py on Linux, reusing its helpers (imported unchanged):
   0  update check (scm_update.py): newer public release? Pause only then; [u]pdate replaces
@@ -186,26 +186,26 @@ def control_window_entry(quiet=False):
     try:
         changed, text = winshortcut.ensure_control_entry(HERE, REPO_DIR, sys.executable)
     except Exception as e:  # noqa: BLE001  a missing shortcut never stops the pipeline
-        return "" if quiet else "control window entry not created (%s)" % e
+        return "" if quiet else "Motion Bridge Control entry not created (%s)" % e
     return text if changed else ""
 
 
 def cmd_gui():
     """Open the control window (same as the Start menu entry). -> exit code."""
     if not REPO_DIR or not os.path.isfile(os.path.join(REPO_DIR, "gui", "sc_control.py")):
-        S.say("the control window is in the repository folder's gui\\ (folder saved by the installer: %s). "
+        S.say("Motion Bridge Control is in the repository folder's gui\\ (folder saved by the installer: %s). "
               "Download the release and run Install-SCMotion.ps1 -Apply from it." % (REPO_DIR or "none"))
         return 1
     try:
         import PySide6  # noqa: F401
     except ImportError:
-        S.say("the control window needs PySide6: py -3 -m pip install --user PySide6")
+        S.say("Motion Bridge Control needs PySide6: py -3 -m pip install --user PySide6")
         return 2
     pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     exe = pyw if os.path.isfile(pyw) else sys.executable
     subprocess.Popen([exe, os.path.join(REPO_DIR, "gui", "sc_control.py")], cwd=REPO_DIR,
                      creationflags=DETACHED, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    S.say("control window started")
+    S.say("Motion Bridge Control started")
     return 0
 
 

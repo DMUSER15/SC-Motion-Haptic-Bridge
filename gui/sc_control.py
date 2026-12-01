@@ -26,7 +26,7 @@ Closing the window stops the bridge, capture server and add-ons (SimHub stays, l
 terminal launcher). Problems go to the project error log (program sc-control / sc-control-dev).
 Needs PySide6. Settings: ~/.config/sc-motion/control.json.
 
-Windows: Start menu "Star Citizen Motion - Control window" (installer step 13), or
+Windows: Start menu "Motion Bridge Control" (installer step 13), or
   py -3 <repository folder>\\gui\\sc_control.py
 It drives the installed %USERPROFILE%\\sc-motion\\sc_start_win.py (same steps as the terminal
 launcher), starts SimHub and the RSI Launcher directly, and has no Wine card. Without PySide6 it
@@ -42,7 +42,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 DEV_PROFILE = os.path.join(REPO, "tools", "dev", "gui_profile.py")
-TITLE = "Star Citizen Motion"
+TITLE = "Motion Bridge Control"
 CREATE_NO_WINDOW = 0x08000000
 PYSIDE_HINT = {"linux": "sudo pacman -S --needed pyside6",
                "windows": "py -3 -m pip install --user PySide6"}
@@ -82,7 +82,7 @@ def offer_pyside_windows():
     """No PySide6 on Windows: offer to install it with pip for this user, in a console window
     that shows pip's progress. -> True when PySide6 can be imported afterwards."""
     import subprocess
-    if not message_box("The control window needs PySide6 (the Qt library for Python, about 200 MB).\n\n"
+    if not message_box("Motion Bridge Control needs PySide6 (the Qt library for Python, about 200 MB).\n\n"
                        "Install it now for your Windows user with pip?\n\n"
                        "Without it, the terminal launcher still works (Start menu: Start StarCitizen - "
                        "Motion Enabled).", yes_no=True):
@@ -121,8 +121,10 @@ def app_icon(repo=REPO):
     return None
 
 
-DESKTOP_NAMES = {"sc-control": "Star Citizen Motion - Control window",
-                 "sc-control-dev": "Star Citizen Motion - Control window (developer)"}
+DESKTOP_NAMES = {"sc-control": "Motion Bridge Control",
+                 "sc-control-dev": "Motion Bridge Control (developer)"}
+# names of earlier versions: an entry written by sc_control.py with one of these is renamed
+OLD_DESKTOP_NAMES = ("Star Citizen Motion - Control window", "Star Citizen Motion - Control window (developer)")
 
 
 def ensure_desktop_entry(desktop_id, dev=False, home=None, python=None, icon=None):
@@ -136,7 +138,15 @@ def ensure_desktop_entry(desktop_id, dev=False, home=None, python=None, icon=Non
     base = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
     path = os.path.join(base, "applications", desktop_id + ".desktop")
     if os.path.exists(path):
-        return None
+        # never replaces an entry, except one this program wrote under an earlier name (0.3.0 rename)
+        try:
+            with open(path, encoding="utf-8") as f:
+                old = f.read()
+        except OSError:
+            return None
+        if "X-SC-Motion=written by sc_control.py" not in old or \
+                not any("Name=%s\n" % n in old for n in OLD_DESKTOP_NAMES):
+            return None
     icon = icon if icon is not None else app_icon()
     script = os.path.join(HERE, "sc_control.py")
 
@@ -203,7 +213,7 @@ def serve_show_requests(win, control, QtNetwork):
             c.write(b"ok\n")
             c.flush()
             c.disconnectFromServer()
-            control.say("the control window was opened a second time; this window is the one in use (brought to the front)")
+            control.say("Motion Bridge Control was opened a second time; this window is the one in use (brought to the front)")
             win.showNormal()
             win.raise_()
             win.activateWindow()
@@ -215,11 +225,11 @@ def second_start_text(control, owner):
     """The message of a refused second start (CW-1)."""
     who = control.owner_text(owner)
     if owner and str(owner.get("program", "")).startswith("sc-control"):
-        return ("The control window is already open: %s.\n\nUse that window (check the taskbar). A second window "
+        return ("Already open: %s.\n\nUse that window (check the taskbar). A second window "
                 "would stop its bridge and capture server and cut the game's motion connection, so this one "
                 "does not open." % who)
     return ("The motion pipeline is already running in %s.\n\nUse that one, or close it first (Ctrl-C in its "
-            "terminal, or close its console window), then open the control window again. Nothing was stopped." % who)
+            "terminal, or close its console window), then open Motion Bridge Control again. Nothing was stopped." % who)
 
 
 def load_profile(dev):
@@ -268,7 +278,7 @@ def main(argv=None):
         sc = C.load_launcher(profile)
     except C.LauncherMissing as e:
         if win_gui:
-            message_box("The control window cannot start:\n\n%s" % e)
+            message_box("Motion Bridge Control cannot start:\n\n%s" % e)
         print(e)
         return 3
     settings = C.load_settings()
@@ -289,7 +299,7 @@ def main(argv=None):
             message_box(text) if win_gui else print(text)
             return 4
         if not (win_gui and offer_pyside_windows()):
-            print("The control window needs PySide6: %s\n(the terminal launcher works without it: %s)"
+            print("Motion Bridge Control needs PySide6: %s\n(the terminal launcher works without it: %s)"
                   % (PYSIDE_HINT.get(C.PLATFORM, "pip install PySide6"), TERMINAL_HINT.get(C.PLATFORM, "")))
             return 2
         from PySide6 import QtCore, QtGui, QtWidgets

@@ -385,7 +385,7 @@ def tail(path, n=20):
 # (leftovers, "stop") first writes pipeline.stop.json, so the program that started them can say who
 # stopped them instead of "stopped during play".
 OWNER_LOCK, OWNER_INFO, STOP_NOTE = "pipeline.lock", "pipeline.owner.json", "pipeline.stop.json"
-OWNER_NAMES = {"sc-control": "the control window", "sc-control-dev": "the control window (developer mode)",
+OWNER_NAMES = {"sc-control": "Motion Bridge Control", "sc-control-dev": "Motion Bridge Control (developer mode)",
                "sc_start": "the terminal launcher (sc_start.py)", "sc_start_win": "the terminal launcher (sc_start_win.py)"}
 _OWNER = {"fh": None, "program": None}
 

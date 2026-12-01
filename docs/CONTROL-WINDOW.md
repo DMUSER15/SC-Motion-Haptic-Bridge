@@ -1,4 +1,6 @@
-# Control window (`gui/`)
+# Motion Bridge Control (`gui/`)
+
+Called "control window" before 0.3.0; the file name stays CONTROL-WINDOW.md so old links keep working.
 
 A window that does what the terminal launcher (`scripts/sc_start.py`) does, with buttons instead
 of prompts, and shows the state of every part. The terminal launcher stays as it is; both use the
@@ -15,7 +17,7 @@ opens, start SimHub after the bridge self-test. Nothing is spoken: every message
 
 ## Windows
 
-Start menu: **Star Citizen Motion - Control window** (installer step 13, or created by the terminal
+Start menu: **Motion Bridge Control** (installer step 13, or created by the terminal
 launcher after an update brings `gui\`). By hand: `py -3 <repository folder>\gui\sc_control.py`,
 or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 
@@ -160,7 +162,7 @@ hooks' output as the details.
 
 **Taskbar icon (Linux):** a Wayland desktop takes a window's icon from the menu entry named like the
 window (`sc-control.desktop`). The window writes `~/.local/share/applications/sc-control.desktop` (menu
-entry "Star Citizen Motion - Control window", with this copy's logo) the first time it starts when there is
+entry "Motion Bridge Control", with this copy's logo) the first time it starts when there is
 none; it never replaces one. Delete it to have it written again (for example after moving the repository).
 
 ## Adding, removing, moving cards

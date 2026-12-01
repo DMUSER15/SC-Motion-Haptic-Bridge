@@ -1,7 +1,9 @@
 # Builds the setup program (setup/wizard) for Windows and Linux with PyInstaller
-# (tools/build_setup.py) and attaches both to the GitHub release.
-#   release published      -> build from the release tag, upload SC-Motion-Setup.exe / SC-Motion-Setup
-#                             (+ .sha256) to that release
+# (tools/build_setup.py) and attaches both to the GitHub release of an X.Y.0 version.
+#   release published      -> build from the release tag. Only an X.Y.0 release (v0.3.0, v1.0.0, also
+#                             v0.4.0-beta.1) gets SC-Motion-Setup.exe / SC-Motion-Setup (+ .sha256)
+#                             attached: patch releases (v0.3.1 ...) are installed in place by Motion
+#                             Bridge Control, so their page gets a note instead (docs/UPDATING.md)
 #   tag pushed (v*)        -> build only; the files are kept as workflow artifacts (testing lines
 #                             such as v0.3.0-alpha.yawvr.1 have no GitHub release)
 #   push to a *-testing branch -> build only (artifacts); fresh installs follow that branch
@@ -47,6 +49,11 @@ jobs:
           else
             echo "channel=release" >> "$GITHUB_OUTPUT"
           fi
+          if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.0(-[0-9A-Za-z.]+)?$ && ! "$ref" =~ -alpha\.[a-z][a-z0-9]*\.[0-9]+$ ]]; then
+            echo "attach=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "attach=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build
         run: python tools/build_setup.py --out dist --channel "${{ steps.ch.outputs.channel }}" --version "${{ github.ref_name }}"
       - name: Smoke test (Linux)
@@ -65,9 +72,22 @@ jobs:
         with:
           name: SC-Motion-Setup-${{ runner.os }}
           path: dist/*
-      - name: Attach to the release
-        if: github.event_name == 'release'
+      - name: Attach to the release (X.Y.0 only)
+        if: github.event_name == 'release' && steps.ch.outputs.attach == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber
+      - name: Patch release note (no setup program)
+        if: github.event_name == 'release' && steps.ch.outputs.attach != 'true' && runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          base=$(echo "$tag" | sed -E 's/^(v[0-9]+\.[0-9]+)\..*/\1.0/')
+          body=$(gh release view "$tag" --json body -q .body)
+          if ! grep -q "has no setup program" <<< "$body"; then
+            note="> **Install:** this patch release has no setup program. Install with the setup program of [$base](https://github.com/${{ github.repository }}/releases/tag/$base), then update in **Motion Bridge Control** (Updates card)."
+            gh release edit "$tag" --notes "$(printf '%s\n\n%s' "$note" "$body")"
+          fi

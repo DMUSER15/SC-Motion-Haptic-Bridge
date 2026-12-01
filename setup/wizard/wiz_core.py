@@ -133,16 +133,48 @@ def parse_version(text):
     return core + ((0,) + ids,)
 
 
-def bundled_channel():
-    """The channel built into this setup program (wiz_channel.json next to this file), else release."""
+def _bundled():
     try:
         with open(os.path.join(HERE, "wiz_channel.json"), encoding="utf-8") as f:
-            v = json.load(f).get("channel")
-        if isinstance(v, str) and v:
-            return v
-    except (OSError, ValueError, AttributeError):
-        pass
-    return "release"
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def bundled_channel():
+    """The channel built into this setup program (wiz_channel.json next to this file), else release."""
+    v = _bundled().get("channel")
+    return v if isinstance(v, str) and v else "release"
+
+
+TESTING_TAG = re.compile(r"-alpha\.[a-z][a-z0-9]*\.\d+$")
+
+
+def is_testing(tag):
+    """A testing build's version (0.3.0-alpha.installer.4): never installed from the releases."""
+    return bool(TESTING_TAG.search((tag or "").strip()))
+
+
+def line_of(version):
+    """(major, minor): the release line. Only X.Y.0 releases come with a setup program."""
+    v = parse_version(version)
+    return v[:2] if v else None
+
+
+# What the setup program of a release installs on a fresh PC (user decision 2026-12-01):
+#   "exact"  its own release (0.3.0's setup program installs 0.3.0; Motion Bridge Control then offers 0.3.1)
+#   "line"   the newest release of its own line (0.3.0's setup program installs 0.3.2 directly)
+INSTALLS = "exact"
+
+
+def setup_release():
+    """The release this setup program was built for (tag, e.g. "v0.3.0"), or None: a build from a branch,
+    a testing build, or a program run from a folder (tests): those install the newest release."""
+    v = _bundled().get("version")
+    if isinstance(v, str) and parse_version(v) is not None and not is_testing(v) and bundled_channel() == "release":
+        return v if v.startswith("v") else "v" + v
+    return None
 
 
 def channel_for(version, saved=None):
@@ -235,17 +267,47 @@ def http_get(url, limit=8 << 20, timeout=30, progress=None):
     return buf.getvalue()
 
 
-def latest_release(slug=None):
-    """(tag, release dict) of the newest non-draft release (pre-releases included), or (None, None)."""
+def latest_release(slug=None, line=None):
+    """(tag, release dict) of the newest non-draft release (pre-releases included; testing builds never),
+    or of one line (major, minor); (None, None) when there is none."""
     data = json.loads(http_get("%s/repos/%s/releases?per_page=30" % (API, slug or REPO_SLUG)))
     best = None
     for r in data if isinstance(data, list) else []:
-        if not isinstance(r, dict) or r.get("draft"):
+        if not isinstance(r, dict) or r.get("draft") or is_testing(r.get("tag_name")):
             continue
         v = parse_version(r.get("tag_name"))
-        if v is not None and (best is None or v > best[0]):
+        if v is None or (line is not None and v[:2] != tuple(line)):
+            continue
+        if best is None or v > best[0]:
             best = (v, r)
     return (best[1]["tag_name"], best[1]) if best else (None, None)
+
+
+def release_to_install():
+    """-> the tag a fresh install downloads from the releases (INSTALLS above)."""
+    own = setup_release()
+    if own and INSTALLS == "exact":
+        return own
+    tag, _rel = latest_release(line=line_of(own) if own else None)
+    return tag
+
+
+def line_advice(installed_version):
+    """Setup program over an existing install that follows the releases. -> (kind, text):
+    same: same release line (or no own release: a test or branch build) -> its update check decides;
+    upgrade: the install is an older line -> this setup program's release replaces it (fresh copy);
+    older_setup: the install is a newer line than this setup program -> note only."""
+    own = setup_release()
+    mine, theirs = line_of(installed_version), line_of(own)
+    if not own or mine is None or theirs is None or mine == theirs:
+        return "same", ""
+    if mine < theirs:
+        return "upgrade", ("Version %s is installed; this setup program installs %s, a new release line. Upgrade: "
+                           "downloads %s into the same folder, keeps your effects settings and logs (the old folder "
+                           "is kept as a backup), then runs the new install steps." % (installed_version, own, own))
+    return "older_setup", ("This setup program (%s) is older than your install (%s). It can still check and repair "
+                           "the install; for the newest setup program see the release page of %d.%d.0." % (
+                               own, installed_version, mine[0], mine[1]))
 
 
 def source_zip_url(channel, tag=None, slug=None):
@@ -365,10 +427,10 @@ def download_program(channel, target, say=print, progress=None):
     """Fresh download of the program files into target. -> release.json dict."""
     tag = None
     if channel == "release":
-        tag, _rel = latest_release()
+        tag = release_to_install()
         if not tag:
             raise ValueError("no release of %s is published yet" % REPO_SLUG)
-        say("newest release: %s" % tag)
+        say("release to install: %s" % tag)
     url = source_zip_url(channel, tag)
     say("downloading %s" % url)
     data = http_get(url, limit=MAX_ZIP, timeout=120, progress=progress)
@@ -735,7 +797,8 @@ STEP_TITLES = {
     "shortcut": "Start menu entry \"Start StarCitizen - Motion Enabled\"",
     "menu": "App menu entries",
     "motion-hw": "Motion hardware (optional)",
-    "control-window": "Control window",
+    "control-window": "Start menu entry \"Motion Bridge Control\"",
+    "uninstall": "Uninstall entry (Settings → Apps, Start menu)",
 }
 # Colours (user decision 2026-12-01): green = done / ready; amber = needs you (a fix button;
 # blocks Next); blue = working now, or queued on the Install page; grey = optional note, never
@@ -763,6 +826,24 @@ def color_for(state):
     if s in ("FAIL", "FAILED"):
         return "red"
     return "off"          # INFO, NOTE, SKIP, SKIPPED, off: grey
+
+
+def dbox_row(live):
+    """(state, text) of the Connection test's "D-BOX programs" row from a wiz_runner "live" event.
+    D-BOX HaptiSync Center's own programs normally run (the connector comes with them): a grey note.
+    Amber only when they may be in the way: the capture server runs but nothing listens on port
+    61666 (D-BOX's Motion Engine can hold that port). VM run 2026-12-01: amber for every PC with
+    HaptiSync installed was a false alarm."""
+    dbox = live.get("dbox") or []
+    if not dbox:
+        return "DONE", "none running"
+    names = ", ".join(sorted({d.get("name") or "?" for d in dbox}))
+    if live.get("capture") and not live.get("listening"):
+        return "WARN", ("running: %s. The capture server runs but cannot listen on port 61666: D-BOX's Motion "
+                        "Engine may hold it. Set the D-BOX Motion Engine service to Manual and stop it "
+                        "(docs/INSTALL-WINDOWS.md, 'Port 61666'), then start motion again." % names)
+    return "NOTE", ("running: %s. Normal with D-BOX HaptiSync Center installed. If the game does not connect, "
+                    "close D-BOX's programs and start the game again." % names)
 
 
 GAME_CHANNELS = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
@@ -917,7 +998,7 @@ REPORT_README = (
     "setup/         the setup program's own log\n"
     "errors/        error logs of the installer, verifier and launchers\n"
     "verify/        the newest verifier report\n"
-    "logs/          the control window's Collect logs zip (bridge, capture server, SimHub, game logs)\n\n"
+    "logs/          Motion Bridge Control's Collect logs zip (bridge, capture server, SimHub, game logs)\n\n"
     "Before you share: these files can contain your Star Citizen handle (Game.log) and your PC's name.\n"
     "Your home folder is written as ~. Certificates and keys are never collected.\n")
 
@@ -1014,6 +1095,26 @@ def start_detached(argv, cwd=None):
         else:
             subprocess.Popen(argv, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              stdin=subprocess.DEVNULL, start_new_session=True, env=engine_env())
+        return True
+    except OSError:
+        return False
+
+
+def uninstaller_argv(python):
+    """Windows: the installed uninstaller (installer step 6 copies it; 0.3.0+), or None."""
+    p = os.path.join(install_dir(), "sc_uninstall_win.py")
+    if not (IS_WIN and python and os.path.isfile(p)):
+        return None
+    py = list(python)
+    if py[0].lower().endswith("pythonw.exe"):
+        py[0] = py[0][:-len("pythonw.exe")] + "python.exe"
+    return py + [p]
+
+
+def start_console(argv, cwd=None):
+    """Windows: start argv in a console window of its own (the uninstaller asks its questions there)."""
+    try:
+        subprocess.Popen(argv, cwd=cwd or HOME, creationflags=0x00000010, env=engine_env())  # CREATE_NEW_CONSOLE
         return True
     except OSError:
         return False

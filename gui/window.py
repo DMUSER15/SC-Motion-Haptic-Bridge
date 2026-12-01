@@ -243,7 +243,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- start-up order
     def startup(self):
-        self.control.say("control window started (%s)" % ("developer mode" if self.ctx.dev else "normal mode"))
+        self.control.say("Motion Bridge Control started (%s)" % ("developer mode" if self.ctx.dev else "normal mode"))
         if self.control.settings.get("check_updates", True) and os.environ.get("SC_UPDATE_CHECK") != "0":
             self.check_updates(prompt=True, then_start=True)
         else:

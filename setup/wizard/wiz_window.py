@@ -363,6 +363,12 @@ class Setup(QtWidgets.QMainWindow):
                                           "folder": "program files"}.get(self.program["kind"], self.program["kind"]),
                                           ", version %s" % self.program["version"] if self.program.get("version") else ""))
             self.folder_btn.setText("Use another folder…")
+            if W.IS_WIN and not getattr(self, "_uninst_btn", None):
+                self._uninst_btn = QtWidgets.QPushButton("Uninstall…")
+                self._uninst_btn.setToolTip("Starts the uninstaller of the installed Motion Bridge Control (it lists "
+                                            "what it will do and asks first). Same as Settings → Apps → Uninstall.")
+                self._uninst_btn.clicked.connect(self.uninstall)
+                self.folder_btn.parentWidget().layout().addWidget(self._uninst_btn)
         else:
             self.folder_label.setText("Not installed yet. It will be downloaded into <b>%s</b> (%s)." % (
                 W.redact(self.target), W.channel_title(self.channel)))
@@ -372,6 +378,21 @@ class Setup(QtWidgets.QMainWindow):
             self._admin_btn = QtWidgets.QPushButton("Restart as administrator")
             self._admin_btn.clicked.connect(self.elevate)
             self.pages["welcome"][1].insertWidget(3, self._admin_btn)
+
+    def uninstall(self):
+        if not self.python:
+            py, _v = W.find_python()
+            self.python = py
+        argv = W.uninstaller_argv(self.python)
+        if not argv:
+            self.info("No uninstaller found in this install (it comes with 0.3.0). Use Settings → Apps, or install "
+                      "0.3.0 first.")
+            return
+        if not self.ask("Start the uninstaller? It opens in its own window, lists everything it will do and asks "
+                        "before it changes anything. Close this setup program afterwards.", yes="Start it"):
+            return
+        ok = W.start_console(argv)
+        self.say("The uninstaller runs in its own window." if ok else "Could not start the uninstaller.")
 
     def change_folder(self):
         d = QtWidgets.QFileDialog.getExistingDirectory(self, "Program folder", os.path.dirname(self.target))
@@ -448,11 +469,21 @@ class Setup(QtWidgets.QMainWindow):
         self.r_files.clear_fixes()
         self.changes_box.hide()
         if not self.program:
-            self.r_files.set("TODO", "Not downloaded yet: the newest %s goes into %s." % (
-                "release" if self.channel == "release" else W.channel_title(self.channel), self.target))
+            what = (("release %s" % W.setup_release()) if W.setup_release() else "newest release") \
+                if self.channel == "release" else "newest " + W.channel_title(self.channel)
+            self.r_files.set("TODO", "Not downloaded yet: the %s goes into %s." % (what, self.target))
             self.r_files.add_button("Download", self.download)
             self.update_nav()
             return
+        kind, text = W.line_advice(self.program.get("version")) if (
+            self.channel == "release" and self.program["kind"] == "release") else ("same", "")
+        if kind == "upgrade":
+            self.r_files.set("TODO", text)
+            self.r_files.add_button("Upgrade to %s" % W.setup_release(), self.fresh_copy)
+            self.update_nav()
+            return
+        if kind == "older_setup":
+            self.log.write("line advice: " + text)
         self.r_files.set("RUNNING", "checking for updates …")
         root = self.program["root"]
         argv = W.runner_argv(self.python, root, "update-check", "--channel", self.channel)
@@ -555,8 +586,9 @@ class Setup(QtWidgets.QMainWindow):
 
     def fresh_copy(self):
         old = self.program["root"]
-        if not self.ask("Download the newest version and replace %s?\n\nThe old folder is kept (renamed to "
-                        "…old-<time>); your effects settings and logs are carried over." % old):
+        which = W.setup_release() if self.channel == "release" and W.setup_release() else "the newest version"
+        if not self.ask("Download %s and replace %s?\n\nThe old folder is kept (renamed to "
+                        "…old-<time>); your effects settings and logs are carried over." % (which, old)):
             return
 
         def done(res):
@@ -904,14 +936,16 @@ class Setup(QtWidgets.QMainWindow):
     # ------------------------------------------------------------------ page: connection test
     def build_connect(self, lay):
         t = QtWidgets.QLabel(
-            "Optional, with the game: <b>1.</b> start the motion bridge (control window or Start menu entry "
-            "\"Start StarCitizen - Motion Enabled\"), <b>2.</b> start Star Citizen, <b>3.</b> sit in a pilot seat. "
-            "The list below turns green by itself. Nothing here moves your rig.")
+            "<b>Without the game:</b> press <b>Open Motion Bridge Control</b>, start motion there, then press "
+            "<b>Test the connection without the game</b>.<br>"
+            "<b>With the game</b> (optional): <b>1.</b> start motion in Motion Bridge Control (or the Start menu "
+            "entry \"Start StarCitizen - Motion Enabled\"), <b>2.</b> start Star Citizen, <b>3.</b> sit in a pilot "
+            "seat. The list below turns green by itself. Nothing here moves your rig.")
         t.setWordWrap(True)
         t.setTextFormat(QtCore.Qt.RichText)
         lay.addWidget(t)
         b = QtWidgets.QHBoxLayout()
-        self.cw_btn = QtWidgets.QPushButton("Open the control window")
+        self.cw_btn = QtWidgets.QPushButton("Open Motion Bridge Control")
         self.cw_btn.clicked.connect(self.open_control_window)
         b.addWidget(self.cw_btn)
         self.fake_btn = QtWidgets.QPushButton("Test the connection without the game")
@@ -930,7 +964,7 @@ class Setup(QtWidgets.QMainWindow):
                            ("game", "Star Citizen running"),
                            ("connected", "Game connected to the capture server"),
                            ("frames", "Motion frames arriving"),
-                           ("dbox", "No D-BOX program in the way")):
+                           ("dbox", "D-BOX programs")):
             self.live_rows.row(key, title).set("off", "waiting …")
         self.live_running = False
 
@@ -968,7 +1002,7 @@ class Setup(QtWidgets.QMainWindow):
     def open_control_window(self):
         argv = W.control_window_argv(self.python, self.program["root"])
         ok = W.start_detached(argv, cwd=self.program["root"])
-        self.say("Control window started." if ok else "Could not start the control window.")
+        self.say("Motion Bridge Control started." if ok else "Could not start Motion Bridge Control.")
 
     def live_poll(self):
         if self.live_running or not (self.python and self.program):
@@ -994,7 +1028,7 @@ class Setup(QtWidgets.QMainWindow):
         cap = e.get("capture") or []
         rows["capture"].set("DONE" if cap and e.get("listening") else ("WARN" if cap else "off"),
                             "listening" if e.get("listening") else ("running but not listening yet" if cap else
-                                                                    "not running: start the motion bridge first"))
+                                                                    "not running: start motion in Motion Bridge Control first"))
         rows["bridge"].set("DONE" if e.get("bridge") else "off", "running" if e.get("bridge") else "not running")
         rows["simhub"].set("DONE" if e.get("simhub") else "off", "running" if e.get("simhub") else "not running")
         game = bool(e.get("game"))
@@ -1015,11 +1049,8 @@ class Setup(QtWidgets.QMainWindow):
             rows["frames"].set("WARN", "connected, no frames yet: sit in a pilot seat")
         else:
             rows["frames"].set("off", "waits for the connection")
-        dbox = e.get("dbox") or []
-        rows["dbox"].set("WARN" if dbox else "DONE",
-                         ("running: %s. D-BOX's own programs can restore their connector settings or certificate; "
-                          "close them while you fly with the bridge." % ", ".join(sorted({d["name"] for d in dbox})))
-                         if dbox else "none running")
+        state, text = W.dbox_row(e)
+        rows["dbox"].set(state, text)
 
     # ------------------------------------------------------------------ page: done
     def build_done(self, lay):
@@ -1028,7 +1059,7 @@ class Setup(QtWidgets.QMainWindow):
         self.done_text.setTextFormat(QtCore.Qt.RichText)
         lay.addWidget(self.done_text)
         b = QtWidgets.QHBoxLayout()
-        cw = QtWidgets.QPushButton("Open the control window")
+        cw = QtWidgets.QPushButton("Open Motion Bridge Control")
         cw.clicked.connect(self.open_control_window)
         b.addWidget(cw)
         b.addStretch(1)
@@ -1039,8 +1070,8 @@ class Setup(QtWidgets.QMainWindow):
         self.live_timer.stop()
         open_steps = self.failed_summary
         ver = next((e.get("verdict") for e in self.verify_events if e.get("ev") == "verdict"), None)
-        start = ("Start menu: <b>Start StarCitizen - Motion Enabled</b> (or the control window)" if W.IS_WIN else
-                 "app menu: <b>Start StarCitizen - Motion Enabled</b> (or the control window)")
+        start = ("Start menu: <b>Motion Bridge Control</b> (or <b>Start StarCitizen - Motion Enabled</b>)" if W.IS_WIN else
+                 "app menu: <b>Motion Bridge Control</b> (or <b>Start StarCitizen - Motion Enabled</b>)")
         if not open_steps and ver in ("PASS", "WARN"):
             text = ("<b>The motion bridge is set up.</b><br><br>From now on start the game from the %s. "
                     "Run this setup again any time: it updates the bridge and repairs what is missing.<br><br>"

@@ -788,16 +788,39 @@ class Control:
             sc.stop_pid(brg.pid, "bridge")
 
     # ---- SimHub
-    def active_game_check(self):
+    def _active_game_result(self):
+        """-> (status, text) of SimHub's active game (reads SimHub's log; quick)."""
         active = self.sc.simhub_active_game()
         if active is None:
-            self._step("SimHub game", "warn", "could not read SimHub's active game; make sure Star Citizen is selected in SimHub")
-        elif self.sc.SIMDEF_UUID not in active:
-            self._step("SimHub game", "warn", "SimHub's active game is %s, not Star Citizen: select Star Citizen in "
-                                              "SimHub's game list, or the rig gets nothing" % active)
+            return "warn", "could not read SimHub's active game; make sure Star Citizen is selected in SimHub"
+        if self.sc.SIMDEF_UUID not in active:
+            return "warn", ("SimHub's active game is %s, not Star Citizen: select Star Citizen in SimHub's game "
+                            "list, or the rig gets nothing" % active)
+        return "ok", "Star Citizen"
+
+    def active_game_check(self):
+        status, text = self._active_game_result()
+        self._step("SimHub game", status, text)
+        if status == "warn" and "not Star Citizen" in text:
             self.say("SimHub's active game is not Star Citizen")
-        else:
-            self._step("SimHub game", "ok", "Star Citizen")
+
+    def simhub_game_needs_recheck(self, snap=None):
+        """The SimHub card re-checks the active game while this is True: the check ran, it was not
+        Star Citizen, and SimHub runs (VM run 2026-12-01: a fresh SimHub starts with its last game and the
+        warning never went away after Star Citizen was selected)."""
+        snap = snap or self.snapshot()
+        step = [st for n, st, _t in snap.get("steps", []) if n == "SimHub game"]
+        return bool(step) and step[-1] != "ok" and (snap.get("simhub") or {}).get("state") == "running"
+
+    def recheck_simhub_game(self):
+        """Read SimHub's active game again. Writes to the activity log only when the answer changed.
+        -> the new status."""
+        status, text = self._active_game_result()
+        with self.lock:
+            old = [s for s in self.st["steps"] if s[0] == "SimHub game"]
+        if not old or old[-1][1:] != (status, text):
+            self._step("SimHub game", status, text)
+        return status
 
     def start_simhub(self, settle=5.0):
         sc = self.sc
@@ -1581,6 +1604,9 @@ class Control:
                     self.report_problem(text)
             else:
                 self.say("update check %s: up to date (%s)" % (r["title"], r["current"]))
+            if r.get("setup_needed"):
+                self.say("%s %s is out: it comes with a new setup program (Updates card: Get the new setup program)"
+                         % (r["title"], r["setup_needed"].get("version")))
         return recs
 
     def apply_updates(self, ids, motion_confirmed=False):

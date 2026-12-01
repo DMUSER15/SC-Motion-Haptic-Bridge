@@ -2,7 +2,7 @@
 
   ensure_control_entry(install_dir, repo, python_exe)   -> (changed, text)
 
-The entry "Star Citizen Motion - Control window" starts pythonw.exe (no console window) with
+The entry "Motion Bridge Control" starts pythonw.exe (no console window) with
 <repository folder>\\gui\\sc_control.py. The window runs from the repository folder the installer
 saved, because that is the folder the updates keep current; the runtime files it drives are the
 copies in %USERPROFILE%\\sc-motion (installer step 6).
@@ -21,7 +21,9 @@ import subprocess
 
 IS_WIN = os.name == "nt"
 NO_WINDOW = 0x08000000 if IS_WIN else 0
-TITLE = "Star Citizen Motion - Control window"
+TITLE = "Motion Bridge Control"
+# entries of earlier versions: removed when the current one is written (0.3.0 renamed the entry)
+OLD_TITLES = ("Star Citizen Motion - Control window",)
 RECORD = "control_window.json"
 
 
@@ -32,6 +34,23 @@ def start_menu():
 
 def lnk_path():
     return os.path.join(start_menu(), TITLE + ".lnk")
+
+
+def old_lnks():
+    """Start menu entries of earlier versions that are still there (0.3.0 renamed the entry)."""
+    return [p for p in (os.path.join(start_menu(), t + ".lnk") for t in OLD_TITLES) if os.path.isfile(p)]
+
+
+def remove_old_lnks():
+    """-> [removed paths]. Only our own old entries (fixed names), nothing else."""
+    out = []
+    for p in old_lnks():
+        try:
+            os.remove(p)
+            out.append(p)
+        except OSError:
+            pass
+    return out
 
 
 def gui_script(repo):
@@ -72,7 +91,7 @@ def make_lnk(spec):
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut(%s); $s.TargetPath=%s; $s.Arguments=%s; "
           "$s.WorkingDirectory=%s; $s.Description=%s; %s$s.Save()" % (
               _ps_quote(spec["lnk"]), _ps_quote(spec["target"]), _ps_quote(spec["args"]), _ps_quote(spec["workdir"]),
-              _ps_quote("Star Citizen motion control window: bridge, SimHub and the RSI Launcher"),
+              _ps_quote("Motion Bridge Control: Star Citizen motion bridge, SimHub and the RSI Launcher"),
               ("$s.IconLocation=%s; " % _ps_quote(spec["icon"])) if spec.get("icon") else ""))
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
@@ -101,6 +120,8 @@ def state(install_dir, repo, python_exe):
     except (OSError, ValueError):
         have = None
     if have == spec and os.path.isfile(spec["lnk"]):
+        if old_lnks():
+            return "TODO", "remove the old entry %s" % ", ".join(os.path.basename(p) for p in old_lnks())
         return "DONE", spec["lnk"]
     return "TODO", "create %s" % spec["lnk"]
 
@@ -110,16 +131,25 @@ def ensure_control_entry(install_dir, repo, python_exe, make=None):
     st, text = state(install_dir, repo, python_exe)
     if st != "TODO":
         return False, text
+    spec = wanted(repo, python_exe)
+    try:
+        with open(os.path.join(install_dir, RECORD), encoding="utf-8") as f:
+            have = json.load(f)
+    except (OSError, ValueError):
+        have = None
+    if have == spec and os.path.isfile(spec["lnk"]):      # only an old entry left over
+        gone = remove_old_lnks()
+        return bool(gone), "removed the old Start menu entry %s" % ", ".join(os.path.basename(p) for p in gone)
     if make is None and not IS_WIN:
         if os.environ.get("SC_SCM_LNK_STANDIN") != "1":
             return False, "Windows only"
         make = _standin
 
-    spec = wanted(repo, python_exe)
     ok, out = (make or make_lnk)(spec)
     if not ok:
-        return False, "control window entry not created: %s" % out
+        return False, "Motion Bridge Control entry not created: %s" % out
     os.makedirs(install_dir, exist_ok=True)
     with open(os.path.join(install_dir, RECORD), "w", encoding="utf-8") as f:
         json.dump(spec, f, indent=1)
-    return True, "Start menu: \"%s\" (opens the control window)" % TITLE
+    remove_old_lnks()
+    return True, "Start menu: \"%s\"" % TITLE

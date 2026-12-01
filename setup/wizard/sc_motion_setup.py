@@ -36,6 +36,7 @@ def check_mode():
     print("Program folder:  %s" % ("%s (%s, version %s)" % (ex["root"], ex["kind"], ex["version"]) if ex else
                                    "none yet; would download into %s" % W.free_folder(W.default_folder())))
     print("Channel:         %s" % W.channel_title(W.channel_for((ex or {}).get("version"), W.load_config().get("setup_channel"))))
+    print("Installs:        %s" % (W.setup_release() or "the newest release (no release built in)"))
     print("Saved choices:   %s" % W.config_path())
     print("Setup logs:      %s" % W.state_dir())
     ok = os.path.isfile(W.runner_path())

@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for testing! The easiest way: in **SC-Motion-Setup**, press **Report a problem**. It fills in the fields below and shows a zip with every log: **drag that zip into the "Logs" box** before you submit.
-        No setup program? Control window → Logs card → **Collect logs**, and drag that zip in.
+        No setup program? Motion Bridge Control → Logs card → **Collect logs**, and drag that zip in.
         Please don't paste screenshots of logs: the zip has them all. Issues are public: the zip can contain your Star Citizen handle and your PC's name (your home folder is written as `~`; certificates and keys are never included).
   - type: input
     id: version

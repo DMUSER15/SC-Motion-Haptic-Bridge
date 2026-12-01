@@ -48,10 +48,14 @@ sc_verify_win.py use them), then runs the steps:
                     supports works; connect it in SimHub as usual): none (default) / thanos
                     (example; on Windows its COM port is a normal Windows port, nothing to set up)
                     / other. apply asks once and saves it; --select asks again.
-  13 control-window Start menu entry "Star Citizen Motion - Control window" (gui\\sc_control.py of
+  13 control-window Start menu entry "Motion Bridge Control" (gui\\sc_control.py of
                     this repository folder, started with pythonw.exe), after installing PySide6
                     for your user with pip if it is missing (about 200 MB). The terminal launcher
                     (step 11) works without it.
+  14 uninstall      Settings -> Apps entry "Motion Bridge Control" (with its version) and the Start menu
+                    entry "Uninstall Motion Bridge Control": both run %USERPROFILE%\\sc-motion\\sc_uninstall_win.py
+                    (asks first; puts D-BOX's certificate files back, removes the plugin, the game
+                    definition, the Start menu entries and the program files)
 Then: py -3 %USERPROFILE%\\sc-motion\\sc_verify_win.py
 A failed step does not stop the others: only the steps that need it are SKIPPED (and say which
 step they wait for); the end lists every step that is NOT DONE. With SCM_EVENTS=1 every row and
@@ -100,7 +104,7 @@ DBOX_URL = "https://www.d-box.com/en/software-downloads"
 SIMHUB_URL = "https://www.simhubdash.com"
 CLOSE_SIMHUB = {"action": "close", "program": "simhub", "label": "Close SimHub"}
 # steps that need another step (apply: a failed step SKIPs only these; IN-1 / YG-2)
-NEEDS = {2: (1,), 7: (4, 5, 6), 11: (6,), 13: (6,)}
+NEEDS = {2: (1,), 7: (4, 5, 6), 11: (6,), 13: (6,), 14: (6,)}
 
 
 def dotnet():
@@ -132,7 +136,8 @@ def files_to_install():
         if n in M.LINUX_ONLY:
             continue
         out[n] = os.path.join(REPO, "scripts", n)
-    for p in ("winproc.py", "winlocate.py", "sc_cert_win.py", "sc_start_win.py", "sc_verify_win.py", "winshortcut.py"):
+    for p in ("winproc.py", "winlocate.py", "sc_cert_win.py", "sc_start_win.py", "sc_verify_win.py", "winshortcut.py",
+              "sc_uninstall_win.py"):
         out[p] = os.path.join(HERE, p)
     for p in ("scm_common.py", "scm_checks.py", "scm_motion_hw.py", "scm_simdef.py", "scm_update.py",
               "scm_ports.py", "scm_proc.py"):
@@ -411,7 +416,7 @@ def s_control():
         return "INFO", "Windows only (Linux: python3 gui/sc_control.py)"
     import winshortcut
     if not os.path.isfile(os.path.join(REPO, "gui", "sc_control.py")):
-        return "INFO", "no gui\\ in this repository folder (control window not part of this copy)"
+        return "INFO", "no gui\\ in this repository folder (Motion Bridge Control not part of this copy)"
     if not pyside_ok():
         return "TODO", "install PySide6 (%s), then the Start menu entry" % PYSIDE
     st, det = winshortcut.state(INSTALL, REPO, sys.executable)
@@ -428,6 +433,22 @@ def a_control():
     changed, text = winshortcut.ensure_control_entry(INSTALL, REPO, sys.executable)
     st, det = winshortcut.state(INSTALL, REPO, sys.executable)
     return st == "DONE", text if changed else det
+
+
+def s_uninstall():
+    """Step 14: the entry in Settings -> Apps and the Start menu entry "Uninstall Motion Bridge Control"
+    (both run %USERPROFILE%\\sc-motion\\sc_uninstall_win.py, copied by step 6)."""
+    if not IS_WIN and not os.environ.get("SC_SCM_REG_STANDIN"):
+        return "INFO", "Windows only (Linux: the menu entry \"Star Citizen - Remove Motion Setup\")"
+    if not os.path.isfile(os.path.join(INSTALL, "sc_uninstall_win.py")):
+        return "TODO", "after step 6: the Settings -> Apps entry and the Start menu entry \"Uninstall Motion Bridge Control\""
+    import sc_uninstall_win as UN
+    return UN.entry_state(REPO, sys.executable)
+
+
+def a_uninstall():
+    import sc_uninstall_win as UN
+    return UN.register(REPO, sys.executable)
 
 
 def s_motion():
@@ -474,6 +495,7 @@ STEPS = [
     (11, "shortcut", s_shortcut, a_shortcut),
     (12, "motion-hw", s_motion, None),
     (13, "control-window", s_control, a_control),
+    (14, "uninstall", s_uninstall, a_uninstall),
 ]
 
 

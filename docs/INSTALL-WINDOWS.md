@@ -16,15 +16,18 @@ Star Citizen ─ D-BOX connector (unchanged) ─► capture server (127.0.0.1:61
 
 This package does not include the Star Citizen, SimHub or D-BOX installers; each section says where to get them.
 
-## The easy way: SC-Motion-Setup.exe (new in 0.3.0-alpha)
+## Recommended: SC-Motion-Setup.exe
 
 1. Install the three programs this needs, if you have not yet: **Star Citizen** (RSI Launcher; start the game once), **D-BOX HaptiSync Center** (free, no D-BOX hardware needed) and **SimHub** (sections 3–5 say where to get them; the setup program also opens their download pages for you).
-2. On the repository's **Releases** page on GitHub, download **SC-Motion-Setup.exe** from the newest release.
-3. Double-click it and allow it to make changes (it writes into the D-BOX and SimHub folders). Windows SmartScreen may warn about an unknown publisher: **More info → Run anyway**.
-4. Press **Next** through the pages. Where something is missing, the row turns red and has a button that fixes it (installs Python, OpenSSL or the .NET SDK with winget, closes SimHub, or lets you pick a folder). You never type a command or a path.
-5. At the end it checks everything, and the **Connection test** page turns green by itself while you start the bridge and the game.
+2. On the repository's **Releases** page on GitHub, open the newest **X.Y.0** release (for example **v0.3.0**) and download **SC-Motion-Setup.exe**. Patch releases (0.3.1, 0.3.2 …) have no setup program: you get them in step 6.
+3. Double-click it and allow it to make changes (it writes into the D-BOX and SimHub folders). Windows SmartScreen may say "Windows protected your PC" because the program is not code-signed: **More info → Run anyway**. The release page lists its SHA256.
+4. Press **Next** through the pages. Where something is missing, the row turns amber and has a button that fixes it (installs Python, OpenSSL or the .NET SDK with winget, closes SimHub, or lets you pick a folder). You never type a command or a path.
+5. At the end it checks everything. On the **Connection test** page press **Open Motion Bridge Control**, start motion there, then **Test the connection without the game**.
+6. Open **Motion Bridge Control** (Start menu). Its **Updates** card shows a newer patch of your release (for example 0.3.0 → 0.3.1); press **Show updates… → Update selected**.
 
-Run the same program again any time: it finds your install, updates it (your effects settings are kept), and repairs what is missing. If something fails, press **Report a problem**: it puts every log into one zip and opens a GitHub issue with the details filled in; drag the zip onto the issue. Please don't send screenshots of logs.
+Run the same setup program again any time to repair the install (your effects settings are kept). If something fails, press **Report a problem**: it puts every log into one zip and opens a GitHub issue with the details filled in; drag the zip onto the issue. Please don't send screenshots of logs.
+
+**Uninstall:** Settings → Apps → **Motion Bridge Control** → Uninstall, or the Start menu entry **Uninstall Motion Bridge Control** (details: section 12).
 
 The rest of this guide is the same install done by hand (and what the setup program does for you). Read section 10 (first run with the platform) either way.
 
@@ -133,7 +136,7 @@ Then it runs the steps that are TODO:
 | 10 | effects | `%USERPROFILE%\sc_haptics\effects.json`, your effects (never overwritten later) |
 | 11 | shortcut | Start menu entry **Start StarCitizen - Motion Enabled** |
 | 12 | motion-hw | **optional**: `none` (default), `thanos` (example) or `other`; information only, never blocks |
-| 13 | control-window | installs PySide6 for your user (pip, about 200 MB) if missing, then the Start menu entry **Star Citizen Motion - Control window** |
+| 13 | control-window | installs PySide6 for your user (pip, about 200 MB) if missing, then the Start menu entry **Motion Bridge Control** |
 
 If a step says "permission denied", PowerShell was not elevated: run the `-Apply` line again **as administrator** with the same account.
 
@@ -173,7 +176,7 @@ py -3 $env:USERPROFILE\sc-motion\sc_verify_win.py --live
 
 Start the pipeline **from the Start menu**, one of:
 
-- **Star Citizen Motion - Control window** (installer step 13): a window with a card for each part (updates, motion bridge, SimHub, RSI Launcher, logs) and buttons instead of prompts. It runs the same steps as below; the rig check is a checklist instead of the Enter key. Guide: [CONTROL-WINDOW.md](CONTROL-WINDOW.md). Keep it open while you play; closing it stops the bridge.
+- **Motion Bridge Control** (installer step 13): a window with a card for each part (updates, motion bridge, SimHub, RSI Launcher, logs) and buttons instead of prompts. It runs the same steps as below; the rig check is a checklist instead of the Enter key. Guide: [CONTROL-WINDOW.md](CONTROL-WINDOW.md). Keep it open while you play; closing it stops the bridge.
 - **Start StarCitizen - Motion Enabled** (the terminal launcher, step 11), described below.
 
 The terminal launcher opens its own PowerShell window. Do not start it from another window, and leave that window open while you play.
@@ -232,3 +235,18 @@ Expected PASS lines: `game connected (GetIdentification)`, `telemetry stream ope
 | `sc_start.py` | `sc_start_win.py` (same order and checks, reusing `sc_start.py`'s helpers) |
 | `python3 ~/sc_lmcert.py …` | `py -3 sc_cert_win.py lmcert …` |
 | Wine prefix search and menu | `winlocate.py`: finds every RSI Launcher, LIVE folder and SimHub |
+
+## 12. Uninstall
+
+Settings → Apps → **Motion Bridge Control** → Uninstall, or the Start menu entry **Uninstall Motion Bridge Control** (by hand: `py -3 %USERPROFILE%\sc-motion\sc_uninstall_win.py`). It first lists everything it will do and asks; nothing changes before you confirm. Quit Star Citizen and close SimHub first.
+
+| Part | What the uninstaller does |
+|---|---|
+| D-BOX's `livemotion.crt` copies | every copy that holds your certificate gets D-BOX's original back (`%USERPROFILE%\livemotion.crt.orig`); a copy that D-BOX never had (newer HaptiSync ships none) is moved to the backup folder. D-BOX's connector folders stay |
+| SimHub | the SC Haptics plugin (`SCHaptics.dll`), the "Star Citizen" game definition and its registration are moved to the backup folder. SimHub's own settings, profiles and ShakeIt effects are not touched |
+| Start menu | "Motion Bridge Control", "Start StarCitizen - Motion Enabled" and "Uninstall Motion Bridge Control" are removed |
+| program files | `%USERPROFILE%\sc-motion` and the program folder (`%USERPROFILE%\SC-Motion-Haptic-Bridge`) are deleted; the entry in Settings → Apps is removed |
+| your settings (only if you tick it) | `effects.json` (`%USERPROFILE%\sc_haptics`), saved choices and add-on settings (`%APPDATA%\sc-motion`), logs and the connector vault (`%LOCALAPPDATA%\sc-motion`), your certificate pair (`lm.crt`, `lm.key`, `lm_certs`), update backups |
+| never | Python, PySide6 and the other Python modules, the .NET SDK, OpenSSL, SimHub, D-BOX HaptiSync Center, Star Citizen |
+
+The backup folder `%USERPROFILE%\sc_motion_uninstall_backup\<time>\` keeps what was moved out of D-BOX's and SimHub's folders (with `manifest.json`); delete it when you no longer need it. If you set D-BOX's Motion Engine service to Manual (section "Port 61666"), set it back to Automatic if you want to use D-BOX's own motion again.
