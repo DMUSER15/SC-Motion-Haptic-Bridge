@@ -445,8 +445,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def closeEvent(self, ev):
         snap = self.control.snapshot()
         if snap["game"]["game"] and not self.force_close:
-            if QtWidgets.QMessageBox.question(self, "Close", "Star Citizen is running. Closing this window stops the "
-                                              "motion bridge (motion and shaker effects end). Close anyway?") != QtWidgets.QMessageBox.Yes:
+            text = ("Star Citizen is running. Closing this window stops the bridge AND the capture server. The game does "
+                    "not reconnect to a new capture server: motion and shaker effects stay off for the rest of this game "
+                    "session, also after you open the window again (seen 23 Nov). Close the game first if you can.\n\n"
+                    "Close the window anyway?") if snap["pipeline"] in ("running", "needs_decision") else (
+                    "Star Citizen is running. Close this window anyway?")
+            if QtWidgets.QMessageBox.question(self, "Close", text, QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                                              QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
                 ev.ignore()
                 return
         # Asked before anything is stopped, so Cancel leaves the window and the pipeline as they are.

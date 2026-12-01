@@ -42,6 +42,10 @@ class Panel(Base):
                                     "checks them, and starts the bridge again. The game must be closed.")
         self.b_cont = self.button("Continue anyway", self.cont)
         self.b_cont.hide()
+        self.b_keep = self.button("Keep capture server", self.keep,
+                                  "Start or restart only the bridge and the add-ons; the running capture server stays, "
+                                  "so the game keeps its motion connection.")
+        self.b_keep.hide()
         self.last_seq = None
 
     def start(self):
@@ -54,8 +58,11 @@ class Panel(Base):
     def stop(self):
         snap = self.control.snapshot()
         if snap["game"]["game"]:
-            if QtWidgets.QMessageBox.question(self, "Stop motion", "Star Citizen is running. Stopping the bridge ends "
-                                              "motion and shaker effects until you start it again. Stop now?") != QtWidgets.QMessageBox.Yes:
+            if QtWidgets.QMessageBox.question(
+                    self, "Stop motion", "Star Citizen is running. Stop motion also stops the capture server, and the game "
+                    "does not reconnect to a new one: motion and shaker effects stay off until you restart the game.\n\n"
+                    "To restart only the bridge (the game stays connected), cancel and use Restart motion → Keep "
+                    "capture server.\n\nStop now?") != QtWidgets.QMessageBox.Yes:
                 return
         self.control.run_task("stop", self.control.stop_pipeline)
 
@@ -73,8 +80,27 @@ class Panel(Base):
             return
         self.control.run_task("repair", self.control.repair)
 
+    def _decision(self):
+        snap = self.control.snapshot()
+        return snap.get("decision") or {} if snap["pipeline"] == "needs_decision" else {}
+
     def cont(self):
+        dec = self._decision()
+        if dec.get("kind") == "capture_restart":
+            if QtWidgets.QMessageBox.warning(
+                    self, "Restart everything", "This stops the capture server while Star Citizen runs. The game will not "
+                    "reconnect: no motion until you restart the game.\n\nRestart everything?",
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
+                return
+            self.control.run_task("start", self.control.restart_pipeline,
+                                  override_cert=dec.get("override_cert", False), capture="restart")
+            return
         self.control.run_task("start", self.control.restart_pipeline, override_cert=True)
+
+    def keep(self):
+        dec = self._decision()
+        self.control.run_task("start", self.control.restart_pipeline,
+                              override_cert=dec.get("override_cert", False), capture="keep")
 
     def refresh(self, snap):
         b = snap["bridge"]
@@ -103,10 +129,14 @@ class Panel(Base):
         if dec and snap["pipeline"] == "needs_decision":
             self.decision.setText(dec["text"])
             self.decision.show()
+            capture = dec.get("kind") == "capture_restart"
+            self.b_cont.setText("Restart everything…" if capture else "Continue anyway")
             self.b_cont.show()
+            self.b_keep.setVisible(capture)
         else:
             self.decision.hide()
             self.b_cont.hide()
+            self.b_keep.hide()
         busy = bool(snap.get("task"))
         running = snap["pipeline"] == "running"
         self.b_start.setText("Restart motion" if running else "Start motion")
@@ -114,6 +144,7 @@ class Panel(Base):
         self.b_stop.setEnabled(not busy and (running or b["alive"]))
         self.b_repair.setEnabled(not busy and not snap["game"]["game"])
         self.b_cont.setEnabled(not busy)
+        self.b_keep.setEnabled(not busy)
         rep = snap.get("repair")
         if rep and rep.get("text") and not busy:
             self.b_repair.setToolTip("last repair: %s" % ("done" if rep.get("ok") else "did not fix it (sc_lmcert exit %s)" % rep.get("rc")))

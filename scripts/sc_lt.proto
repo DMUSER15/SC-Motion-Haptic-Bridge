@@ -1,0 +1,344 @@
+// sc_lt.proto: our own description of Star Citizen's local telemetry stream (gRPC, 127.0.0.1:2942).
+//
+// Written by the SC motion bridge project from field facts only: the wire numbers and types we recorded
+// on 4.10.3 LIVE (sessions 41, 44, 46) and the public field names (session 47). No third-party schema
+// file was copied. Source of every field: sc_telemetry_field_table.md, Table 2 (recorded) and Table 2b
+// (5.0 fields, not yet recorded).
+//
+// Rules used here:
+//  - Field numbers and wire types are what the game sends. Our message and enum type names are our own
+//    (they are not on the wire).
+//  - Fields only seen in the 5.0 schema (Table 2b) are marked `optional`, so an absent value reads as
+//    "no value" and never as 0 (same wire format; presence tracking only).
+//  - Enum value names carry the enum's prefix (proto3 scoping); readers strip it for display.
+//  - The game API (ListTriggerableActions / TriggerGameAction, 5.0) is not described yet: its request and
+//    response field numbers are not known to us. Added when captured on 5.0 (MFD50-2).
+//
+// Compile: python -m grpc_tools.protoc -I. --include_imports --descriptor_set_out=sc_lt.desc sc_lt.proto
+// Schema version (bump on every change): 1
+
+syntax = "proto3";
+
+package sc.game.telemetry.v1;
+
+service GameTelemetryService {
+  rpc TelemetryStream(TelemetryStreamRequest) returns (stream TelemetryStreamResponse);
+}
+
+// The recorder has always sent an empty request; the stream starts after the player spawns.
+message TelemetryStreamRequest {}
+
+message TelemetryStreamResponse {
+  VehicleFrame vehicle = 3;               // present only while in a vehicle seat
+  WeaponsFrame weapons = 4;               // present in vehicle seats
+  EventsFrame events = 5;                 // one frame per event
+  ActorFrame actor = 6;                   // every frame
+  ForceFeedbackFrame force_feedback = 7;  // never seen on 4.10.3
+  TurretFrame turret = 8;                 // turret seats only
+}
+
+// ---- shared -----------------------------------------------------------------------------------------
+
+message Gauge {
+  float current = 1;
+  float max = 2;
+}
+
+// A flight setting the ship may or may not have. enabled false / message absent = the ship lacks it.
+message Availability {
+  bool enabled = 1;
+  bool active = 2;
+}
+
+enum DeploymentState {
+  DEPLOYMENT_STATE_UNSPECIFIED = 0;
+  DEPLOYMENT_STATE_RETRACTED = 1;
+  DEPLOYMENT_STATE_DEPLOYING = 2;
+  DEPLOYMENT_STATE_DEPLOYED = 3;
+  DEPLOYMENT_STATE_RETRACTING = 4;
+}
+
+// ---- f3 vehicle -------------------------------------------------------------------------------------
+
+message VehicleFrame {
+  VehicleState state = 2;
+}
+
+enum VehicleType {
+  VEHICLE_TYPE_UNSPECIFIED = 0;
+  VEHICLE_TYPE_SPACESHIP = 1;
+  VEHICLE_TYPE_GROUND = 2;
+  VEHICLE_TYPE_GRAVLEV = 3;
+  VEHICLE_TYPE_BOAT = 4;
+}
+
+message VehicleState {
+  string name = 1;                        // class name + entity id
+  string class_name = 2;                  // = D-BOX ev1 id30
+  optional string manufacturer = 3;       // 5.0
+  VehicleType type = 4;
+  bool lights_enabled = 5;
+  Doors doors = 6;                        // 5.0 (not sent on 5.0 PTU yet)
+  Annunciators annunciators = 7;
+  Flight flight = 8;
+  Power power = 9;
+  Shields shields = 10;                   // 5.0
+  optional float health = 11;             // 5.0, hull 0..1
+  MasterMode master_mode = 12;            // 5.0
+}
+
+enum DoorOpenState {
+  DOOR_OPEN_STATE_UNSPECIFIED = 0;
+  DOOR_OPEN_STATE_OPENED = 1;
+  DOOR_OPEN_STATE_CLOSED = 2;
+}
+
+enum DoorLockState {
+  DOOR_LOCK_STATE_UNSPECIFIED = 0;
+  DOOR_LOCK_STATE_UNLOCKED = 1;
+  DOOR_LOCK_STATE_LOCKED = 2;
+}
+
+message Doors {
+  DoorOpenState open_state = 1;
+  DoorLockState lock_state = 2;
+}
+
+enum AnnunciatorState {
+  ANNUNCIATOR_STATE_UNSPECIFIED = 0;
+  ANNUNCIATOR_STATE_NOMINAL = 1;
+  ANNUNCIATOR_STATE_OFF = 2;
+  ANNUNCIATOR_STATE_MINOR_FLASHING = 3;
+  ANNUNCIATOR_STATE_MINOR_ON = 4;
+  ANNUNCIATOR_STATE_MAJOR_FLASHING = 5;
+  ANNUNCIATOR_STATE_MAJOR_ON = 6;
+}
+
+message Annunciators {
+  AnnunciatorState pwr = 1;
+  AnnunciatorState wpn = 2;
+  AnnunciatorState thr = 3;
+  AnnunciatorState shld = 4;
+  AnnunciatorState cool = 5;
+  AnnunciatorState qdrv = 6;
+  AnnunciatorState radr = 7;
+  AnnunciatorState prox = 8;
+  AnnunciatorState hit = 9;
+  AnnunciatorState misl = 10;
+}
+
+message Flight {
+  FlightState state = 1;
+  FlightSettings settings = 2;
+  FlightInstruments instruments = 3;
+}
+
+message FlightState {
+  bool is_landed = 1;
+  optional DeploymentState gear = 2;            // absent = no landing gear
+  optional DeploymentState vtol = 3;            // absent = no VTOL
+  optional DeploymentState transformation = 4;  // 5.0
+}
+
+// 1 = on for every setting (session 46: state read aloud before and after each change).
+message FlightSettings {
+  Availability ifcs_coupled = 1;
+  Availability ifcs_esp = 2;
+  Availability ifcs_gravity_compensation = 3;
+  Availability ifcs_g_safe = 4;
+  Availability ifcs_cruise_mode = 5;
+  bool ifcs_spacebreak_enables_boost = 6;
+  Availability ifcs_speed_limiter = 7;
+  Availability ifcs_proximity_assist = 8;
+  Availability ifcs_proximity_assist_landing = 9;
+  Availability ifcs_stability = 10;
+  Availability ifcs_core = 11;
+  bool advanced_hud_enabled_scm = 12;
+  bool advanced_hud_enabled_nav = 13;
+  bool advanced_hud_labels = 14;
+  bool course_prediction = 15;
+  Availability ifcs_wind_compensation = 16;
+  bool ifcs_g_safe_disabled_by_boost = 17;
+  Availability ifcs_command_behaviour = 18;
+  optional bool flight_light_amplification = 19;  // 5.0, night vision
+}
+
+message FlightInstruments {
+  float speed = 1;                        // m/s
+  float hydrogen_fuel = 2;                // 0..1
+  optional float quantum_fuel = 3;        // 5.0, 0..1
+  Gauge g_meter = 4;                      // current = |ev3 id38| / 9.80665; max = recorded peak
+  Boost boost = 5;
+  float altitude = 6;                     // m; FLT_MAX = no value
+  float radar_altitude = 7;               // m; FLT_MAX = out of range
+  float vertical_speed_indicator = 8;     // m/s, up +
+  float atmospheric_density = 9;          // kg/m3
+  float heading = 10;                     // degrees, planets only
+}
+
+message Boost {
+  bool engaged = 1;
+  float output = 2;
+  float reserves = 3;
+  optional bool critical = 4;             // 5.0
+}
+
+// On / off flags only; there are no power-pip levels in the stream.
+message Power {
+  bool powerplants = 1;
+  bool engines = 2;
+  bool weapons = 3;
+  bool coolers = 4;
+  bool life_support = 5;
+  bool gravity_generators = 6;
+  bool sensors = 7;
+  bool shield_generators = 8;
+  bool shield_emitters = 9;
+}
+
+message Shields {
+  float level = 1;
+  repeated float faces = 2;
+}
+
+enum MasterModeKind {
+  MASTER_MODE_KIND_UNSPECIFIED = 0;
+  MASTER_MODE_KIND_NAVIGATION = 1;
+  MASTER_MODE_KIND_SCM = 2;
+  MASTER_MODE_KIND_STEALTH = 3;
+}
+
+message MasterMode {
+  MasterModeKind mode = 1;
+  bool spooled = 2;
+}
+
+// ---- f4 weapons -------------------------------------------------------------------------------------
+
+message WeaponsFrame {
+  WeaponsSettings settings = 1;
+  uint32 preset_index = 2;                // active weapon group; 0 = all weapons
+  optional string preset_name = 3;        // 5.0
+  repeated WeaponState weapons = 4;       // weapons in the active group
+  repeated Countermeasure countermeasures = 5;
+}
+
+message WeaponsSettings {
+  optional bool fallback_convergence_distance = 1;  // 5.0
+  bool magnified_ui = 2;
+  bool precision_lines = 3;
+  bool staggered_fire = 4;
+  bool use_lag_pips = 5;
+  bool use_single_pips = 6;
+  bool use_fading_pips = 7;
+  bool gimbals_locked = 8;
+}
+
+message WeaponState {
+  string name = 1;
+  bool is_powered = 2;
+  bool ready_to_fire = 3;
+  bool contained_in_preset = 4;
+}
+
+enum CountermeasureType {
+  COUNTERMEASURE_TYPE_UNSPECIFIED = 0;
+  COUNTERMEASURE_TYPE_DECOY = 1;
+  COUNTERMEASURE_TYPE_NOISE = 2;
+}
+
+message Countermeasure {
+  CountermeasureType type = 1;
+  uint32 amount = 2;
+}
+
+// ---- f5 events --------------------------------------------------------------------------------------
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_SPAWN = 1;
+  EVENT_TYPE_DEAD = 2;
+  EVENT_TYPE_ENTER_SEAT = 3;
+  EVENT_TYPE_LEAVE_SEAT = 4;
+  EVENT_TYPE_RESPAWN = 5;
+  EVENT_TYPE_DOWNED = 6;
+}
+
+message GameEvent {
+  EventType type = 1;
+}
+
+message EventsFrame {
+  repeated GameEvent events = 1;
+}
+
+// ---- f6 actor ---------------------------------------------------------------------------------------
+
+enum Locomotion {
+  LOCOMOTION_UNSPECIFIED = 0;
+  LOCOMOTION_ON_FOOT = 1;
+  LOCOMOTION_EVA = 2;
+  LOCOMOTION_SEATED = 3;
+}
+
+enum CrewRole {
+  CREW_ROLE_UNSPECIFIED = 0;
+  CREW_ROLE_PILOT = 1;
+  CREW_ROLE_GUNNER = 2;
+  CREW_ROLE_CREW = 3;
+}
+
+message ActorFrame {
+  ActorVitals vitals = 1;
+  ActorState state = 2;
+  ActorEnvironment environment = 3;
+}
+
+message ActorVitals {
+  Gauge health = 1;
+  Gauge oxygen = 2;
+  Gauge hunger = 3;                       // in-game "nutrition"
+  Gauge thirst = 4;                       // in-game "hydration"
+  Gauge body_temperature = 5;             // deg C
+  float heart_rate = 7;                   // BPM (= D-BOX ev14)
+  float gravity = 8;                      // g
+  float pressure = 9;
+  optional int32 intoxication_level = 10; // 5.0
+}
+
+message ActorState {
+  Locomotion locomotion = 1;
+  CrewRole crew_role = 2;
+  string seat_name = 3;
+  int64 uec_balance = 4;
+}
+
+message ActorEnvironment {
+  float external_temperature = 1;         // deg C
+  optional float ambient_radiation_rate = 2;  // 5.0
+  bool breathable_atmosphere = 3;
+}
+
+// ---- f7 force feedback, f8 turret (5.0 / never filled on 4.10.3) ---------------------------------------
+
+message AxisForce {
+  float resistance = 1;
+  float damping = 2;
+}
+
+message AxisFeedback {
+  AxisForce x = 1;
+  AxisForce y = 2;
+  AxisForce z = 3;
+}
+
+message ForceFeedbackFrame {
+  AxisFeedback angular = 2;
+  AxisFeedback linear = 3;
+  optional float gunfire = 4;
+  optional float stick_shaker = 5;
+}
+
+message TurretFrame {
+  optional bool light_amplification = 1;  // turret night vision; no angles or rates in the stream
+}

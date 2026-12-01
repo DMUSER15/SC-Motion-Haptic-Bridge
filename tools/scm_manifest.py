@@ -15,9 +15,13 @@ import hashlib, json, os
 # lm_simhub3t.py stays for SC_BRIDGE_SCRIPT=~/lm_simhub3t.py (motion fields only).
 RUNTIME = ("sc_start.py", "SC_Motion_Server.py", "motion_desc.bin", "lm_simhub3.py", "lm_simhub3t.py",
            "lm_simhub4.py", "lm_simhub4t.py", "sc_fx.py",
-           "sc_lmcert.py", "sc_certswap.py", "sc_haptics_install.py", "sc_motion_clean.py", "scm_errlog.py", "scm_taps.py")
+           "sc_lmcert.py", "sc_certswap.py", "sc_haptics_install.py", "sc_motion_clean.py", "scm_errlog.py", "scm_taps.py",
+           "sclt.py", "sc_lt.desc.b64", "sc_lt.proto", "sc_lt_setup.py")
+# sclt.py + sc_lt.desc.b64 (+ its source sc_lt.proto): the game's local-telemetry reader. The bridge
+# (4.3.3) imports it from its own folder for ship names; the MFD add-ons find the descriptor there.
+# sc_lt_setup.py: the local-telemetry switches in LUG-Helper's sc-launch.sh / user.cfg (Linux).
 # Linux only (the Windows installer does not copy these)
-LINUX_ONLY = ("sc_motion_clean.py",)
+LINUX_ONLY = ("sc_motion_clean.py", "sc_lt_setup.py")
 INSTALL_PLUGIN = ("plugin/effects.default.json", "config/effects.json")
 SIMDEF_UUID = "2f10c0be-479b-4b35-8671-a1b16ce4b874"
 LINKMAP = "tools/linkmap.json"
