@@ -254,7 +254,7 @@ def install_plugin(gl_dir, api_dir):
     os.replace(tmp, dest)
     if sha(dest) != sha(built):
         return False, "copy check failed: %s" % dest
-    rec = {"dest": dest, "sha256": sha(dest), "source_sha256": source_sha(), "version": "0.1.0-untested",
+    rec = {"dest": dest, "sha256": sha(dest), "source_sha256": source_sha(), "version": "0.1.1-untested",
            "installed": time.strftime("%Y-%m-%d %H:%M:%S")}
     os.makedirs(O.config_dir(), exist_ok=True)
     with open(_record_path(), "w", encoding="utf-8") as f:

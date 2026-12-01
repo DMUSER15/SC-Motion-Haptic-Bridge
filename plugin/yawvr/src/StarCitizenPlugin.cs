@@ -43,10 +43,12 @@ namespace StarCitizenHaptics
 
     [Export(typeof(Game))]
     [ExportMetadata("Name", "Star Citizen (SC Motion Bridge)")]
-    [ExportMetadata("Version", "0.1.0")]
+    // GameLink reads this with float.Parse (PluginManager.Update): ONE dot only, like YawVR's own
+    // plugins ("1.0", "1.1"). "0.1.0" made GameLink crash at start (YG-3). Our own version: Version below.
+    [ExportMetadata("Version", "0.1")]
     public class StarCitizenPlugin : Game
     {
-        public const string Version = "0.1.0-untested";
+        public const string Version = "0.1.1-untested";
         public const string SelfTestName = "sc_start_selftest";   // the launcher's self-test posts
         const double TickSeconds = 0.01;                          // output loop, 100 Hz
         const double YawDeltaRef = 0.02;                          // YawDelta = yaw rate x 20 ms

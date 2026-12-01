@@ -16,7 +16,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "fbe4d954597c1e258569cb29c4c455977f43cda0aa96e3bfd34e555bba9e18b0"
+   "sha256": "471b3f1ba99b481cde180c36593a8d3ccff1ade4dddea5701a10b510c542b17c"
   },
   "LICENSE": {
    "role": "doc",
@@ -128,7 +128,7 @@
   },
   "gui/scm_control.py": {
    "role": "setup",
-   "sha256": "9e5b30ec528b4d4527c4e4971c3da71d781f41971a5c0f0067e3332560f50784"
+   "sha256": "2bb5b580ff3fe56adb5c2fe8513deae6069b3f134f29bfa0e3fff5c416f4ae20"
   },
   "gui/scm_ltcheck.py": {
    "role": "setup",
@@ -188,11 +188,11 @@
   },
   "plugin/yawvr/src/ScMotionYawVR.csproj": {
    "role": "plugin",
-   "sha256": "59fff66149bb4a8af0a86ddc9897942a1f5b197806d34ab49bd4096419f5f551"
+   "sha256": "cb62f5fb07bcbeab85e2d949d3295edcf77970533129e9d66a9586ec5ae490a4"
   },
   "plugin/yawvr/src/StarCitizenPlugin.cs": {
    "role": "plugin",
-   "sha256": "217f7a98035acdae13b282ae1e26cbd159d1cc24dbc8750d6ca946e0d559c3ea"
+   "sha256": "cda00712b4a8653d4c908df2a7ce760ce3638ee0eaefc8fe70426968b08b384d"
   },
   "plugin/yawvr/src/default.yawglprofile": {
    "role": "plugin",
@@ -264,7 +264,7 @@
   },
   "scripts/sc_start.py": {
    "role": "runtime",
-   "sha256": "599618eb2498414abf6bda35556f97bc405b41693f473081c5063ecc244c6064"
+   "sha256": "c03a9bddd3140c9586dc65fc2db98482779179851bd6f5463bfb4bedfa64ec4a"
   },
   "scripts/sclt.py": {
    "role": "runtime",
@@ -320,7 +320,7 @@
   },
   "setup/common/scm_yawvr.py": {
    "role": "setup",
-   "sha256": "e48811558ccd5f5990c22022b030fd5315fa374fbf1bdb6779c47836c80d407a"
+   "sha256": "6fe102538b91eb2385770cab6e008ee0ee0d7e726f36a137d2977014354b6f23"
   },
   "setup/linux/dbox-wine/NetSecurity/NetSecurity.psd1": {
    "role": "setup",
@@ -380,7 +380,7 @@
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
-   "sha256": "b01859a4e0e1465f1f3debfaeb2aa6fd70d900637ca80d77d89c43dfe0bc887a"
+   "sha256": "f009444016acfa7cfcbc1bee25855c1c393645264701254b74e14f0b51a97540"
   },
   "setup/windows/sc_verify_win.py": {
    "role": "setup",
@@ -425,6 +425,6 @@
  },
  "motion_values_changed": true,
  "name": "SC-Motion-Haptic-Bridge",
- "tag": "v0.2.3-alpha.yawvr.2",
- "version": "0.2.3-alpha.yawvr.2"
+ "tag": "v0.2.3-alpha.yawvr.3",
+ "version": "0.2.3-alpha.yawvr.3"
 }

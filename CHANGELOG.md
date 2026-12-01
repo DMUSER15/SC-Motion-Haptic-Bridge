@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.3-alpha.yawvr.3 (testing branch `yawvr-testing`, no release)
+
+> **Not tested on a YawVR simulator yet.** Checked in YawVR GameLink on a clean Windows 11 PC (virtual machine) without a seat: the plugin loads, GameLink lists "Star Citizen (SC Motion Bridge)", and simulated Star Citizen telemetry moves the inputs in GameLink's Input Monitor in the expected directions. The first-run rules of 0.2.3-alpha.yawvr.1 still apply ([docs/YAWVR.md](docs/YAWVR.md)).
+
+### GameLink starts again with the plugin installed (Windows tester)
+- With yawvr.2's plugin in `Gameplugins`, YawVR GameLink closed itself right after starting (Windows log: "The input string '0.1.0' was not in a correct format", in GameLink's plugin manager). GameLink reads a plugin's version as a decimal number, so a version with two dots stops it. The plugin now gives GameLink `0.1`, like YawVR's own plugins; our own label is `0.1.1-untested`.
+- To update: close GameLink, update this folder, then run the installer's `apply` again with the same `--outputs` (step 14 rebuilds the plugin). If you moved `ScMotionYawVR.dll` out of `Gameplugins` to get GameLink running, you can leave it out: `apply` puts the new one there.
+- Reverse an axis if it moves the wrong way on your seat: **Inverse** on that line of the profile in GameLink's Motion & Vibration tab.
+
+### Control window
+- After another program stops part of the motion pipeline, the window stops its own bridge and add-ons too and says which program stopped them (same as the coming 0.2.3-alpha).
+
 ## 0.2.3-alpha.yawvr.2 (testing branch `yawvr-testing`, UNTESTED, no release)
 
 > **Not tested on a YawVR simulator or the YawVR Emulator yet.** The same first-run rules as 0.2.3-alpha.yawvr.1 apply (below; [docs/YAWVR.md](docs/YAWVR.md)).

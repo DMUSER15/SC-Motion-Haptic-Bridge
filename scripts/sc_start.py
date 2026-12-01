@@ -1141,8 +1141,11 @@ def _taps_module():
         return None
 
 
+_ADDON_SKIP_SAID = set()     # (name, why) already reported by addon_commands() in this process
+
+
 def addon_commands():
-    """[(name, argv)] of the tap "run" commands to start; prints why a tap is not started."""
+    """[(name, argv)] of the tap "run" commands to start; prints why a tap is not started (once per process)."""
     if os.environ.get("SC_START_NO_ADDONS") == "1":
         say("add-ons not started (SC_START_NO_ADDONS=1)")
         return []
@@ -1157,7 +1160,8 @@ def addon_commands():
         argv, why = T.run_command(t, sys.executable)
         if argv:
             out.append((t["name"], argv))
-        elif why:
+        elif why and (t["name"], why) not in _ADDON_SKIP_SAID:
+            _ADDON_SKIP_SAID.add((t["name"], why))
             say("add-on %s: not started (%s); it still gets its telemetry copy on UDP %d" % (t["name"], why, t["port"]))
     return out
 
@@ -1266,9 +1270,14 @@ def check_addons(warned):
     """Report each add-on that stopped by itself (once). -> the updated set of warned names."""
     for proc, name, log in STATE["addons"]:
         if name not in warned and proc.poll() is not None:
-            say("add-on %s has stopped (exit code %s); motion is not affected. Its log: %s" % (name, proc.returncode, log))
-            if EL is not None:
-                EL.child_exit("add-on %s" % name, proc.returncode, log, during="play")
+            note = stop_note_for(proc.pid)
+            if note:     # stopped on purpose by another program (sc_start.py stop, ...): not a fault
+                say("add-on %s was stopped by another program: %s (pid %s); motion is not affected"
+                    % (name, note.get("by") or "unknown", note.get("by_pid")))
+            else:
+                say("add-on %s has stopped (exit code %s); motion is not affected. Its log: %s" % (name, proc.returncode, log))
+                if EL is not None:
+                    EL.child_exit("add-on %s" % name, proc.returncode, log, during="play")
             warned.add(name)
     return warned
 
@@ -1280,12 +1289,17 @@ def cleanup():
     STATE["bridge"] = STATE["server"] = None
 
 
-def fail(msg, trace="", level="error"):
-    say("STOPPED: " + msg)
-    if EL is not None and EL.current() is not None:
+REFUSED = 3     # exit code of a plain refusal (fail(level=None)): not an error, no error log
+
+
+def fail(msg, trace="", level="error", prefix="STOPPED: "):
+    """Stop this run. level None = a plain refusal (nothing went wrong): no error-log entry, no warning box,
+    exit code REFUSED."""
+    say(prefix + msg)
+    if level and EL is not None and EL.current() is not None:
         EL.report(level, text=msg, trace=trace)
     cleanup()
-    sys.exit(1)
+    sys.exit(1 if level else REFUSED)
 
 
 def child_stopped(proc, name, logpath):
@@ -1318,7 +1332,7 @@ def run_logged(program, body, closing):
             closing()
         finally:
             if EL is not None:
-                EL.finish(code)
+                EL.finish(0 if code == REFUSED else code)
 
 
 def on_signal(signum, frame):
@@ -1344,7 +1358,7 @@ def main():
     ok, owner = claim_pipeline("sc_start")
     if not ok:
         fail("%s is running the motion pipeline; nothing was stopped or started. Use that one (control "
-             "window: Restart motion), or close it first." % owner_text(owner), level="warning")
+             "window: Restart motion), or close it first." % owner_text(owner), level=None, prefix="NOT STARTED: ")
 
     # 1. things we never stop automatically
     blockers = scan(*BLOCKER_NEEDLES)
@@ -1550,8 +1564,10 @@ if __name__ == "__main__":
                  "       python3 ~/sc_start.py cleanup [game|simhub|all] [--yes] [--rig-off]\n"
                  "                                       (end leftover Wine; lists and asks first)")
     def closing():
+        ours = STATE["bridge"] is not None or STATE["server"] is not None or bool(STATE["addons"])
         cleanup()
-        say("bridge and capture server stopped; SimHub left running")
+        if ours:     # only when this run started something (a refused start stops nothing)
+            say("bridge and capture server stopped; SimHub left running")
         # The app-menu entry sets SC_START_HOLD=1 so its terminal window stays open until
         # Enter, letting you read the last status lines (or an error) before it closes.
         if os.environ.get("SC_START_HOLD") == "1" and sys.stdin.isatty():

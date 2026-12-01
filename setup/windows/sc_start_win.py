@@ -261,7 +261,7 @@ def main():
     ok, owner = S.claim_pipeline("sc_start_win")   # one pipeline at a time (sc_start.py PIPELINE OWNER)
     if not ok:
         S.fail("%s is running the motion pipeline; nothing was stopped or started. Use that one (control "
-               "window: Restart motion), or close it first." % S.owner_text(owner), level="warning")
+               "window: Restart motion), or close it first." % S.owner_text(owner), level=None, prefix="NOT STARTED: ")
 
     outputs, active_out, out_text = S.motion_outputs()
     use_simhub = "simhub" in outputs
@@ -438,8 +438,10 @@ if __name__ == "__main__":
     if sys.argv[1:]:
         sys.exit(__doc__)
     def closing():
+        ours = S.STATE["bridge"] is not None or S.STATE["server"] is not None or bool(S.STATE["addons"])
         S.cleanup()
-        S.say("bridge and capture server stopped; SimHub and the RSI Launcher left running")
+        if ours:
+            S.say("bridge and capture server stopped; SimHub and the RSI Launcher left running")
         if os.environ.get("SC_START_HOLD") == "1" and sys.stdin.isatty():
             try:
                 input("Press Enter to close this window. ")
