@@ -13,7 +13,7 @@ outputs chosen in the installer include YawVR ("yawvr" or "both"):
                     an update of the plugin source shows TODO again. Older copies are moved to
                     <home>/sc_yawvr/backup (outside GameLink, so it never loads two).
   tap_state() / write_tap() / remove_tap()
-                    taps.d/yawvr.json: {"name": "yawvr", "port": 61705, "motion": true}. The
+                    taps.d/motion/yawvr.json: {"name": "yawvr", "port": 61705, "motion": true}. The
                     tee then sends telemetry to the plugin while YawVR is the active output.
   output_state() / fix_output()
                     motion_output.json names an installed output (or "off").
@@ -265,20 +265,31 @@ def install_plugin(gl_dir, api_dir):
 
 # ----------------------------------------------------------------------------- tap + active output
 def _tap_path():
+    """Motion taps live in taps.d/motion/: versions without the YawVR output never read it."""
+    return os.path.join(scm_taps.motion_taps_dir(), O.YAWVR_TAP + ".json")
+
+
+def _old_tap_path():
+    """Where 0.2.2-alpha.yawvr.1 / .2 wrote it; older versions would send it motion next to SimHub."""
     return os.path.join(scm_taps.taps_dir(), O.YAWVR_TAP + ".json")
 
 
 def tap_state(chosen):
-    p = _tap_path()
+    p, old = _tap_path(), _old_tap_path()
     if not chosen:
-        if os.path.isfile(p):
-            return "TODO", "YawVR not chosen: put the tap file %s aside (renamed, not deleted)" % p
+        here = [x for x in (p, old) if os.path.isfile(x)]
+        if here:
+            return "TODO", "YawVR not chosen: put the tap file %s aside (renamed, not deleted)" % here[0]
         return "INFO", "not chosen"
+    if os.path.isfile(old):
+        return "TODO", ("move %s to %s (a version without the YawVR output would send it motion next "
+                        "to SimHub)" % (old, p))
     taps, notes = scm_taps.load()
     t = next((t for t in taps if t["name"] == O.YAWVR_TAP), None)
     if t and t.get("motion"):
         return "DONE", "%s: UDP %d, motion tap" % (p, t["port"])
-    bad = [n for n in notes if n.startswith(O.YAWVR_TAP + ".json")]
+    bad = [n for n in notes if n.startswith((O.YAWVR_TAP + ".json",
+                                              scm_taps.MOTION_SUBDIR + "/" + O.YAWVR_TAP + ".json"))]
     if bad:
         return "TODO", "rewrite %s (%s)" % (p, bad[0])
     return "TODO", "write %s (UDP %d, motion tap)" % (p, O.YAWVR_PORT)
@@ -294,23 +305,29 @@ def write_tap():
         if not free:
             return False, "no free add-on port for the YawVR tap"
         port = free[0]
-    p = _tap_path()
+    p, old = _tap_path(), _old_tap_path()
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p + ".tmp", "w", encoding="utf-8") as f:
         json.dump({"name": O.YAWVR_TAP, "port": port, "enabled": True, "motion": True}, f, indent=1)
         f.write("\n")
     os.replace(p + ".tmp", p)
+    moved = ""
+    if os.path.isfile(old):          # yawvr.1 / .2 location: renamed so no version reads it (not deleted)
+        aside = "%s.moved-%s" % (old, time.strftime("%Y%m%d_%H%M%S"))
+        os.replace(old, aside)
+        moved = "; the old file in taps.d was renamed to %s" % os.path.basename(aside)
     note = "" if port == O.YAWVR_PORT else " (61705 is taken: set the same port in GameLink's plugin settings)"
-    return True, "written %s, UDP %d%s" % (p, port, note)
+    return True, "written %s, UDP %d%s%s" % (p, port, note, moved)
 
 
 def remove_tap():
-    p = _tap_path()
-    if not os.path.isfile(p):
-        return True, "no tap file"
-    dst = "%s.removed-%s" % (p, time.strftime("%Y%m%d_%H%M%S"))
-    os.replace(p, dst)
-    return True, "renamed to %s" % dst
+    done = []
+    for p in (_tap_path(), _old_tap_path()):
+        if os.path.isfile(p):
+            dst = "%s.removed-%s" % (p, time.strftime("%Y%m%d_%H%M%S"))
+            os.replace(p, dst)
+            done.append(dst)
+    return True, ("renamed to %s" % ", ".join(done)) if done else "no tap file"
 
 
 def output_state(outputs):

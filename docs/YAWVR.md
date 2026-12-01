@@ -42,7 +42,7 @@ Close GameLink and SimHub, then run the installer's apply. It asks for the motio
 The YawVR steps (Linux 11–13, Windows 14–16) do three things:
 - They find GameLink. The installer looks at env `SC_GAMELINK_DIR`, then the saved folder, then every Steam library. GameLink's folder must hold `YawGLAPI.dll`.
 - They build the plugin and copy `ScMotionYawVR.dll` into GameLink's `Gameplugins` folder. An older copy goes to `~/sc_yawvr/backup`.
-- They write the tap file `taps.d/yawvr.json` (`{"name": "yawvr", "port": 61705, "motion": true}`) and the active output (`motion_output.json`).
+- They write the tap file `taps.d/motion/yawvr.json` (`{"name": "yawvr", "port": 61705, "motion": true}`) and the active output (`motion_output.json`). Motion taps sit in the `motion` subfolder because versions without the YawVR output (the releases, 0.2.3-alpha and older) read only `taps.d/*.json` and do not know `"motion"`: going back to such a version would otherwise send motion to YawVR **and** SimHub. 0.2.2-alpha.yawvr.1 / .2 wrote the file to `taps.d/yawvr.json`; it still works there, and the launcher (before every bridge start), every update / rollback and the installer's `apply` move it.
 
 Removing YawVR from the choice and running apply renames the tap file aside. The DLL stays in GameLink, but it gets no telemetry.
 
@@ -126,8 +126,8 @@ Directions on a YawVR seat are not known yet. Use **Inverse** on a component whe
   `dotnet build plugin/yawvr/src/ScMotionYawVR.csproj -c Release -p:GameLinkLib=<folder with YawGLAPI.dll>`.
 - How GameLink's *Incremental* type adds up `YawDelta` (per GameLink tick or per update) is not
   documented. Scale it with the multiplier.
-- The verifiers (`sc_motion_verify.py`, `sc_verify_win.py`) do not know the YawVR output yet. On a
-  yawvr-only install they may warn about SimHub.
+- The verifiers (`sc_motion_verify.py`, `sc_verify_win.py`) check the YawVR plugin, the tap file and the
+  active output, but on a yawvr-only install they may still warn about SimHub.
 - The tee reads the tap files only when it starts.
 - An update does not rebuild the YawVR plugin. After an update that changes `plugin/yawvr` or `plugin/src/Effects.cs`, close GameLink and run the installer's `apply` again (step yawvr-plugin shows TODO).
 - GameLink loads plugins with MEF. MEF loading was not run here: only the reference assembly was available. The test host checks the same `[Export]` data by reflection.

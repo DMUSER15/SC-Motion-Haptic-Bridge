@@ -74,7 +74,7 @@ New: `python3 ~/sc_start.py rollback` (Windows: `sc_start_win.py rollback`) undo
 
 ## YawVR (testing branch, untested)
 
-This branch adds an **untested** YawVR GameLink output: install SimHub, YawVR or both, and switch between them while running (one at a time). Read [docs/YAWVR.md](docs/YAWVR.md) first. Nobody has run it on a YawVR seat yet.
+This branch (`yawvr-testing`) adds an **untested** YawVR GameLink output to 0.2.3-alpha: install SimHub, YawVR or both, and switch between them while running (one at a time). Read [docs/YAWVR.md](docs/YAWVR.md) first. Nobody has run it on a YawVR seat yet; reports are welcome. Releases (0.2.3-alpha and later) do not contain it.
 
 ## Add-ons
 

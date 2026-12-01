@@ -1,27 +1,56 @@
 # Changelog
 
-## Unreleased — YawVR testing branch (UNTESTED)
+## 0.2.3-alpha.yawvr.1 (testing branch `yawvr-testing`, UNTESTED, no release)
 
 > **Not tested on a YawVR simulator or the YawVR Emulator.** Tested on Linux with stand-ins only. **Motion path changed** (the tee decides which output gets motion): first run with nobody in the rig and motion power off, then nobody in the rig with power on, then a person. Read [docs/YAWVR.md](docs/YAWVR.md).
 
-### Certificate repair on PCs without D-BOX's original certificate (0.2.2-alpha.yawvr.2)
-- Newer HaptiSync installs contain no `livemotion.crt` at all. The certificate check then reported both copies missing, and **repair** refused with "livemotion.crt.orig missing or not the known D-BOX original", so motion could not start (found by a Windows tester). `sc_lmcert.py` 1.4: `repair`, `footprint all` and `vault save` no longer need a saved original; repair creates every copy from your `lm.crt`. When a copy in the prefix still is D-BOX's original, it is saved as `livemotion.crt.orig` first (it is only needed to go back to D-BOX's own Motion Engine). `footprint minimal` still needs it and says so.
-- Installers (Linux step 3, Windows step 4) show `not needed` instead of BLOCKED when there is no original, so the footprint step runs and creates the copies; the verifiers show the `livemotion.crt.orig` line as INFO in that case. `status` names where the original is (saved / in the prefix / none).
+Everything in 0.2.3-alpha (below), plus the YawVR output. This testing version counts as newer than 0.2.3-alpha, so the update check does not offer the 0.2.3-alpha release over it.
 
-### YawVR GameLink output (new, untested)
+### YawVR GameLink output (new, UNTESTED)
 - `plugin/yawvr`: a YawVR GameLink plugin. It gets the telemetry from the bridge on add-on tap port UDP 61705, so the bridge needs no new port. It uses the bridge's motion rules (signs, landed gate, seat gate, stale ramp, glitch hold) and the SC Haptics effects (same `effects.json`) for vibration. The default profile has Yaw switched off.
 - Installers: new choice **motion outputs** `simhub` (default, as before) / `yawvr` / `both` (`--outputs`, or the `outputs` command). With `yawvr` the installers:
   - find GameLink (Steam app 3376270, or `SC_GAMELINK_DIR`)
   - build and install the plugin
-  - write the tap file `taps.d/yawvr.json` (`"motion": true`)
+  - write the tap file `taps.d/motion/yawvr.json`
   - skip SimHub, its game definition and SC Haptics when SimHub is not chosen
+- Verifiers: a YawVR section (plugin file against the install record, tap file and its location, active output) when YawVR is installed.
 
 ### One motion output at a time
 - The tee sends motion either to the bridge (SimHub) or to the YawVR tap, never both. The choice lives in `motion_output.json`. Without that file and without YawVR, behaviour is exactly as before.
 - Switch while running: `sc_output.py simhub|yawvr|off|toggle`, or the control window's new **Motion output** card (shown only when YawVR is installed). After a switch, neither output gets motion for 1.0 s (hand-over), then the new one fades in. The shakers and the MFD always get telemetry.
 - Launchers: show the installed and active outputs. They don't start SimHub when it isn't an output, and they use the repository's game definition when SimHub's copy is missing.
 - Launcher self-test (terminal launchers and the control window) tests the **active** output's path: SimHub active → the bridge's packets on UDP 30777, as before; YawVR active → the tee's byte-for-byte copy on the YawVR tap port (only while GameLink's plugin is not listening yet, so the test frames reach no simulator); off → skipped.
-- Control window: does not start SimHub when SimHub is not one of the motion outputs.
+
+### Going back to an older version stays safe
+- Motion taps live in `taps.d/motion/`. Versions without the YawVR output (0.2.3-alpha and older) read only `taps.d/*.json` and do not know `"motion"`, so a YawVR tap there would get motion next to SimHub after going back. In the subfolder they never see it.
+- The YawVR testing tags (0.2.2-alpha.yawvr.1 / .2) wrote `taps.d/yawvr.json`. It still works, and it is moved to `taps.d/motion/` before every bridge start, by every update and rollback, and by the installer's `apply` (a second copy is renamed, never deleted).
+
+## 0.2.3-alpha
+
+Includes the certificate repair of 0.2.2-alpha.1. The motion values do not change; the bridge (4.3.3 / 4.3.4) only finds the ship name in more cases.
+
+### Capture server guard
+- With Star Citizen running and a capture server already up, **Start / Restart motion** no longer stop it: the bridge card asks **Keep capture server** (only the bridge and add-ons start again; the game stays connected) or **Restart everything…**. The game does not reconnect to a new capture server, so a restart there meant no motion until the game was restarted. **Stop motion** and closing the window while the game runs say so before they stop anything (closing defaults to No). An update check that cannot reach GitHub is a note in the window, no longer an error-log entry. The terminal launcher asks the same (`[k]eep / [r]estart / [q]uit`; no terminal: keep; `SC_START_CAPTURE_WITH_GAME`).
+
+### Bridge 4.3.3 / 4.3.4: the ship name when no enter-vehicle event came
+- Spawning straight into a seat (Arena Commander) or starting the bridge after sitting down sends no enter-vehicle event, so the bridge sent `SC_UnknownVehicle` (SimHub picked its default profile) until you left the seat and sat down again. The bridge now takes the ship id from the game's local telemetry (`vehicle.state.class_name`, when it is readable) as soon as you are seated, records it like an enter-vehicle event (vehicles file, size / kind from the next vehicle frame) and keeps it until you leave the seat. Read in its own thread with `scripts/sclt.py`; never delays motion output. `LM_LT=0` turns it off. No motion values change.
+- 4.3.4: the bridge log says when the game's local-telemetry stream opens and when an open stream is lost, and once when it cannot connect yet (game not started, or local telemetry off); retries are not logged.
+
+### Local telemetry (Linux)
+- The game card shows the game's local-telemetry switches (sc-launch.sh line for 4.10.3, user.cfg line for 5.0), and while the game runs whether port 2942 is open. A **Local telemetry** tick box keeps both switches in place (put back before every launcher start after a LUG-Helper update; dated backups, `bash -n` check) or removes them. Terminal: `scripts/sc_lt_setup.py status|on|off|check`; the launcher prints the same checks before the RSI Launcher starts.
+- `scripts/sclt.py`: reads the stream with field names (our own schema `scripts/sc_lt.proto`), `probe | watch | decode | fields`.
+- The local-telemetry switch in `user.cfg` now goes into the file the game already has, in any letter case (`USER.cfg` or `user.cfg`: two different files on Linux, and Wine may load either). Before, a second `user.cfg` could be written next to an existing `USER.cfg`.
+
+### YawVR testers
+- The YawVR output is tested separately on the `yawvr-testing` branch and is not part of this release. When you come from a YawVR testing version (0.2.2-alpha.yawvr.1 / .2), its tap file `taps.d/yawvr.json` is moved to `taps.d/motion/` before every bridge start and by every update and rollback, so this version never sends it motion next to SimHub (a second copy is renamed, never deleted).
+
+## 0.2.2-alpha.1
+
+Hotfix for 0.2.2-alpha: only the certificate change below; nothing on the motion path changed.
+
+### Certificate repair on PCs without D-BOX's original certificate
+- Newer HaptiSync installs contain no `livemotion.crt` at all. The certificate check then reported both copies missing, and **repair** refused with "livemotion.crt.orig missing or not the known D-BOX original", so motion could not start (found by a Windows tester). `sc_lmcert.py` 1.4: `repair`, `footprint all` and `vault save` no longer need a saved original; repair creates every copy from your `lm.crt`. When a copy in the prefix still is D-BOX's original, it is saved as `livemotion.crt.orig` first (it is only needed to go back to D-BOX's own Motion Engine). `footprint minimal` still needs it and says so.
+- Installers (Linux step 3, Windows step 4) show `not needed` instead of BLOCKED when there is no original, so the footprint step runs and creates the copies; the verifiers show the `livemotion.crt.orig` line as INFO in that case. `status` names where the original is (saved / in the prefix / none).
 
 ## 0.2.2-alpha
 

@@ -62,7 +62,7 @@ apply saves the assigned locations in ~/.config/sc-motion/config.json, then runs
                     locations; --motion-hw HW chooses directly; `motion-hw HW` changes only it.
   11 yawvr-plugin  yawvr / both: plugin/yawvr built with dotnet against GameLink's YawGLAPI.dll and
                     copied into GameLink's Gameplugins folder (GameLink closed)
-  12 yawvr-tap     yawvr / both: ~/.config/sc-motion/taps.d/yawvr.json (UDP 61705, motion tap);
+  12 yawvr-tap     yawvr / both: ~/.config/sc-motion/taps.d/motion/yawvr.json (UDP 61705, motion tap);
                     without YawVR an old tap file is renamed aside
   13 motion-output the active motion output (motion_output.json) is an installed one
   Steps 7 and 8 are skipped (INFO) when SimHub is not chosen.

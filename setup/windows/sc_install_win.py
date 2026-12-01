@@ -60,7 +60,7 @@ sc_verify_win.py use them), then runs the steps:
                     (step 11) works without it.
   14 yawvr-plugin  yawvr / both: plugin\\yawvr built with dotnet against GameLink's YawGLAPI.dll,
                     copied into GameLink's Gameplugins folder (GameLink closed)
-  15 yawvr-tap     yawvr / both: %APPDATA%\\sc-motion\\taps.d\\yawvr.json (UDP 61705, motion tap);
+  15 yawvr-tap     yawvr / both: %APPDATA%\\sc-motion\\taps.d\\motion\\yawvr.json (UDP 61705, motion tap);
                     without YawVR an old tap file is renamed aside
   16 motion-output the active motion output (motion_output.json) is an installed one
   Steps 8, 9 and 10 are skipped (INFO) when SimHub is not chosen.

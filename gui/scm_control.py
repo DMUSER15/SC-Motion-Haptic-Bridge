@@ -54,13 +54,20 @@ else:
 # Windows: where the installer copied the runtime files (installer step 6)
 INSTALL_DIR = os.environ.get("SC_SCM_INSTALL_DIR", os.path.join(HOME, "sc-motion"))
 SETTINGS = {"autostart": True, "start_simhub": True, "check_updates": True, "mfd_source": "~/SC-Motion-MFD",
-            "start_launcher": True, "wine_cleanup_on_close": False, "simhub_rig_check": True}
+            "start_launcher": True, "wine_cleanup_on_close": False, "simhub_rig_check": True,
+            "local_telemetry": "ask"}   # ask | on | off: the game's local telemetry switches (scm_ltcheck)
+CAPTURE_RESTART_TEXT = (
+    "Star Citizen is running and the capture server is up (pid %s). Restarting the capture server cuts the "
+    "game's motion connection, and the game does not reconnect: no motion and no shaker effects for the rest "
+    "of this game session (seen on 21 Nov).\n\nKeep capture server: only the bridge and the add-ons start "
+    "again; the game stays connected (recommended).\nRestart everything: only if motion is already lost; "
+    "then restart the game too.")
 HB_STALL = 5.0          # seconds without a bridge status line while the bridge runs = not responding
 TASK_NAMES = {"start": "starting the motion pipeline", "stop": "stopping the motion pipeline",
               "simhub": "starting SimHub", "simhub-restart": "ending the stuck SimHub and starting it again",
               "game": "starting the RSI Launcher", "repair": "repairing", "wine": "cleaning up Wine",
               "update-check": "checking for updates", "update": "updating", "mfd-install": "installing the MFD add-on",
-              "mfd-connect": "restarting the bridge for the MFD"}
+              "mfd-connect": "restarting the bridge for the MFD", "lt": "setting the local telemetry switches"}
 
 
 def load_settings(path=SETTINGS_PATH):
@@ -499,11 +506,14 @@ class Control:
             self.st["cert"].update(check=rc, text=text, light=light, out=out)
         return rc
 
-    def start_pipeline(self, override_cert=False):
+    def start_pipeline(self, override_cert=False, capture=None):
         """The start-up steps. An unexpected error in any step stops what was started (bridge,
-        capture server, add-ons) and leaves the pipeline "failed", never "starting"."""
+        capture server, add-ons) and leaves the pipeline "failed", never "starting".
+        capture: None = ask when Star Citizen runs and a capture server is already up (decision
+        "capture_restart"); "keep" = use that capture server, start only the bridge and the add-ons;
+        "restart" = stop and start it (you chose to, knowing the game will not reconnect)."""
         try:
-            return self._start_pipeline(override_cert)
+            return self._start_pipeline(override_cert, capture)
         except Exception as e:  # noqa: BLE001
             import traceback
             trace = traceback.format_exc()
@@ -517,7 +527,22 @@ class Control:
                 return True
             return self._fail("start-up stopped by an error: %s: %s" % (type(e).__name__, e), trace)
 
-    def _start_pipeline(self, override_cert=False):
+    def capture_running_with_game(self):
+        """-> pids of capture servers while StarCitizen.exe runs ([] when either is not running)."""
+        sc = self.sc
+        if not sc.scan(sc.GAME_EXE):
+            return []
+        return [pid for pid, _cmd in sc.scan(*sc.CAPTURE_NEEDLES)]
+
+    def _ask_capture(self, pids, override_cert):
+        self._step("capture server", "decide", "Star Citizen is running and the capture server is up: keep it or restart it?")
+        self._set(pipeline="needs_decision", decision={
+            "kind": "capture_restart", "override_cert": bool(override_cert),
+            "text": CAPTURE_RESTART_TEXT % ", ".join(map(str, pids))})
+        self.say("CAPTURE SERVER RUNNING WITH THE GAME: choose Keep capture server or Restart everything in the window")
+        return False
+
+    def _start_pipeline(self, override_cert=False, capture=None):
         sc = self.sc
         self.child_warned = set()
         self._set(pipeline="starting", pipeline_detail="", steps=[], decision=None, selftest=None, mfd_needs_bridge=False)
@@ -529,6 +554,10 @@ class Control:
         for p in (sc.CAPTURE_SCRIPT, sc.BRIDGE_SCRIPT, sc.BRIDGE_CMD[2]):
             if not os.path.exists(p):
                 return self._fail("missing %s" % p)
+        cap_pids = self.capture_running_with_game()
+        if cap_pids and capture is None:
+            return self._ask_capture(cap_pids, override_cert)
+        keep = capture == "keep" and bool(sc.scan(*sc.CAPTURE_NEEDLES))
         if hasattr(sc, "motion_outputs"):      # SimHub / YawVR (testing branch); sets LM_SIMDEF without SimHub
             try:
                 self._step("outputs", "ok", sc.motion_outputs()[2])
@@ -553,6 +582,8 @@ class Control:
             self.st["cert"]["override"] = not cert_ok
         self._step("certificate", "ok" if rc == 0 else "warn", self.st["cert"]["text"])
         for needles, name in ((sc.BRIDGE_NEEDLES, "bridge"), (sc.CAPTURE_NEEDLES, "capture server")):
+            if keep and name == "capture server":
+                continue
             for pid, _cmd in sc.scan(*needles):
                 self.say("stopping leftover %s (pid %d)" % (name, pid))
                 sc.stop_pid(pid, name)
@@ -560,10 +591,16 @@ class Control:
         for pid, name in sc.addon_leftovers(addons):
             self.say("stopping leftover add-on %s (pid %d)" % (name, pid))
             sc.stop_pid(pid, "add-on %s" % name)
-        busy = [x for x in (sc.listening("tcp", sc.CAPTURE_PORT_TCP), sc.listening("udp", sc.BRIDGE_PORT_UDP)) if x]
+        busy = [x for x in ((None if keep else sc.listening("tcp", sc.CAPTURE_PORT_TCP)),
+                            sc.listening("udp", sc.BRIDGE_PORT_UDP)) if x]
         if busy:
             return self._fail("port %d/tcp or %d/udp is still in use by something else: %s" % (
                 sc.CAPTURE_PORT_TCP, sc.BRIDGE_PORT_UDP, "; ".join(busy)))
+        if keep:
+            kept = [pid for pid, _cmd in sc.scan(*sc.CAPTURE_NEEDLES)]
+            self._step("capture server", "ok", "kept running (pid %s): the game stays connected" % ", ".join(map(str, kept)))
+            self._step("TLS self-test", "ok", "skipped: the capture server was kept (it already served the game)")
+            return self._start_bridge_part(override_cert)
         srv, _ = sc.start_logged(sc.CAPTURE_CMD, "capture server", "capture_server.log")
         sc.STATE["server"] = srv
         if not self._wait(lambda: sc.listening("tcp", sc.CAPTURE_PORT_TCP), srv, "capture server", "capture_server.log", 15):
@@ -584,6 +621,13 @@ class Control:
             self._step("TLS self-test", "warn", "FAIL (continuing as you chose): %s" % last)
         else:
             self._step("TLS self-test", "ok" if rc == 0 else "warn", last or "skipped")
+        return self._start_bridge_part(override_cert, addons)
+
+    def _start_bridge_part(self, override_cert=False, addons=None):  # noqa: ARG002
+        """Bridge, its self-test, add-ons, SimHub: the part of the start that never touches the capture server."""
+        sc = self.sc
+        if addons is None:
+            addons = sc.addon_commands()
         brg, _ = sc.start_logged(sc.BRIDGE_CMD, "bridge", "bridge.log")
         sc.STATE["bridge"] = brg
         if not self._wait(lambda: sc.listening("udp", sc.BRIDGE_PORT_UDP), brg, "bridge", "bridge.log", 10):
@@ -642,9 +686,31 @@ class Control:
         self._set(pipeline="stopped", pipeline_detail=why, steps=[], selftest=None)
         self.say("bridge and capture server stopped (%s); SimHub left running" % why)
 
-    def restart_pipeline(self, override_cert=False):
+    def restart_pipeline(self, override_cert=False, capture=None):
+        """Restart motion. With Star Citizen running and a capture server up, nothing is stopped until you
+        chose (decision "capture_restart"): "keep" restarts only the bridge and the add-ons."""
+        cap_pids = self.capture_running_with_game()
+        if cap_pids and capture is None:
+            return self._ask_capture(cap_pids, override_cert)
+        if cap_pids and capture == "keep":
+            if self.st.get("pipeline") == "running":
+                return self.restart_bridge_for_addons("Restart motion (capture server kept)")
+            self._stop_bridge_and_addons()
+            return self.start_pipeline(override_cert, capture="keep")
         self.sc.cleanup()
-        return self.start_pipeline(override_cert)
+        return self.start_pipeline(override_cert, capture="restart")
+
+    def _stop_bridge_and_addons(self):
+        sc = self.sc
+        for proc, name, _log in list(sc.STATE.get("addons", [])):
+            if proc.poll() is None:
+                self.say("stopping add-on %s (pid %d); the capture server keeps running" % (name, proc.pid))
+                sc.stop_pid(proc.pid, "add-on %s" % name)
+        sc.STATE["addons"] = []
+        brg, sc.STATE["bridge"] = sc.STATE.get("bridge"), None
+        if brg is not None and brg.poll() is None:
+            self.say("stopping the bridge (pid %d); the capture server keeps running" % brg.pid)
+            sc.stop_pid(brg.pid, "bridge")
 
     # ---- SimHub
     def active_game_check(self):
@@ -766,6 +832,8 @@ class Control:
                 return False
             self.say("started the RSI Launcher (pid %d); launch Star Citizen from it" % p.pid)
         else:
+            for n in self.lt_before_launch():
+                self.say("note: " + n)
             try:
                 p = subprocess.Popen([self.sc.SC_LAUNCH], cwd=self.sc.GAME_PREFIX, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -778,6 +846,60 @@ class Control:
         if not self.st["cert"].get("check") in (0, 9, None):
             self.say("REMINDER: the certificate check failed; motion telemetry may be disabled")
         return True
+
+    # ---- the game's local telemetry (LT, gRPC 127.0.0.1:2942): Linux only (LUG-Helper sc-launch.sh)
+    def _lt(self):
+        if self.platform == "windows":
+            return None
+        lt = getattr(self, "_lt_state", None)
+        if lt is None:
+            try:
+                import scm_ltcheck
+                lt = self._lt_state = scm_ltcheck.LtState(self.sc)
+            except Exception as e:  # noqa: BLE001  an optional check must never stop the window
+                self.say("local telemetry check not available (%s)" % e)
+                self._lt_state = False
+                return None
+        return lt or None
+
+    def lt_want(self):
+        return {"on": True, "off": False}.get(self.settings.get("local_telemetry", "ask"))
+
+    def lt_summary(self, snap=None):
+        """-> (light, text) for the game card; ("off", "") on Windows or without the check."""
+        lt = self._lt()
+        if lt is None:
+            return "off", ""
+        s = snap if snap is not None else self.snapshot()
+        lt.refresh(bool(s["game"]["game"]), self.lt_want())
+        return lt.summary(self.lt_want())
+
+    def lt_before_launch(self):
+        lt = self._lt()
+        if lt is None:
+            return []
+        try:
+            return lt.before_launch(self.lt_want(), self.say)
+        except Exception as e:  # noqa: BLE001
+            return ["local telemetry check failed (%s)" % e]
+
+    def set_local_telemetry(self, on):
+        """The game card's Local telemetry setting: on = put both switches in place now and before every
+        launcher start; off = remove our lines (dated backups first). Saved in control.json."""
+        lt = self._lt()
+        if lt is None:
+            self.say("local telemetry: not available on this system")
+            return False
+        self.settings["local_telemetry"] = "on" if on else "off"
+        try:
+            save_settings(self.settings)
+        except OSError as e:
+            self.say("settings not saved (%s)" % e)
+        done = lt.set(bool(on), self.say)
+        bad = [m for _w, _c, m in done if m.startswith("NOT")]
+        self.say("local telemetry %s%s; it applies at the next game start" % (
+            "on" if on else "off", (" with problems: " + "; ".join(bad)) if bad else ""))
+        return not bad
 
     # ---- repair
     def repair(self):
@@ -1165,6 +1287,9 @@ class Control:
             if r.get("update"):
                 self.say("update available: %s %s -> %s%s" % (r["title"], r["current"], r["available"],
                                                               " (CHANGES PLATFORM MOVEMENT VALUES)" if r["motion"] else ""))
+            elif r.get("problem") and "not reachable" in r["problem"]:
+                self.say("update check %s: %s; nothing changed (no internet or GitHub slow; checked again at the next "
+                         "start or with Check for updates)" % (r["title"], r["problem"]))
             elif r.get("problem"):
                 text = "update check %s: %s" % (r["title"], r["problem"])
                 if text in self._problems_logged:

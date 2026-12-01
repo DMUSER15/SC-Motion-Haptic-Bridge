@@ -163,6 +163,7 @@ def main(argv):
         R.add("INFO", "runtime", "add-ons", scm_addons.summary() or "none installed (optional)")
     except Exception:  # noqa: BLE001  add-ons never fail the verifier (not copied to the install folder)
         pass
+    K.yawvr_checks(R, "Install-SCMotion.ps1 -Apply")
     rc = 0
     if "--live" in args:
         if game or simhub or pipe:

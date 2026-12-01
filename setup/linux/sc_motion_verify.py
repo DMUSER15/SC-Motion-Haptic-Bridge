@@ -368,6 +368,7 @@ def main(argv):
     sec_motion(R)
     sec_launch(R)
     running = sec_runtime(R)
+    K.yawvr_checks(R, "python3 setup/linux/sc_motion_install.py apply")
     rc = 0
     if "--live" in args:
         rc = live(R, running)

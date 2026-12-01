@@ -154,7 +154,7 @@ def switch_problem(value, cfg=None):
         taps, _notes = scm_taps.load()
         if not any(t["name"] == YAWVR_TAP and t.get("motion") for t in taps):
             return ("the tap file %s is missing or not a motion tap; run the installer's apply again"
-                    % os.path.join(scm_taps.taps_dir(), YAWVR_TAP + ".json"))
+                    % os.path.join(scm_taps.motion_taps_dir(), YAWVR_TAP + ".json"))
     return ""
 
 

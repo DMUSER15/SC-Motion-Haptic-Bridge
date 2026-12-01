@@ -281,6 +281,47 @@ def _sys_path(*dirs):
             sys.path.insert(0, d)
 
 
+def move_motion_taps():
+    """C-1 (session 57): motion taps (the YawVR output) belong in taps.d/motion/, which versions without
+    the YawVR output never read. 0.2.2-alpha.yawvr.1 / .2 wrote them to taps.d/, where such a version
+    would send them motion next to SimHub. Moves them; self-contained (no scm_taps import), because a
+    rollback runs this after the older scm_taps is back. -> [(ok, text)]."""
+    base = os.environ.get("SC_BRIDGE_CONFIG_DIR")
+    if not base:
+        if os.name == "nt":
+            root = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        else:
+            root = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+        base = os.path.join(root, "sc-motion")
+    taps = os.path.join(base, "taps.d")
+    out = []
+    try:
+        names = sorted(n for n in os.listdir(taps) if n.endswith(".json"))
+    except OSError:
+        return out
+    for n in names:
+        p = os.path.join(taps, n)
+        try:
+            if os.path.islink(p) or not os.path.isfile(p) or os.path.getsize(p) > 65536:
+                continue
+            with open(p, encoding="utf-8-sig") as f:
+                rec = json.load(f)
+            if not (isinstance(rec, dict) and rec.get("motion") is True and rec.get("name") == n[:-5]):
+                continue
+            dst = os.path.join(taps, "motion", n)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if os.path.exists(dst):
+                os.replace(p, "%s.moved-%s" % (p, time.strftime("%Y%m%d_%H%M%S")))
+                out.append((True, "old copy of the motion tap %s renamed (taps.d/motion/%s exists)" % (n, n)))
+            else:
+                os.replace(p, dst)
+                out.append((True, "motion tap %s moved to taps.d/motion/ (a version without the YawVR output "
+                                  "never sends it motion there)" % n))
+        except (OSError, ValueError) as e:
+            out.append((False, "motion tap %s not moved (%s): move it to %s by hand" % (n, e, os.path.join(taps, "motion"))))
+    return out
+
+
 def post_linux(root, home, changes, say):
     """Links, game definition and plugin after the files changed. -> [(ok, text)]."""
     _sys_path(os.path.join(root, "tools"), os.path.join(root, "setup", "linux"), os.path.join(root, "setup", "common"))
@@ -586,11 +627,11 @@ def _apply(loc, root, home, tag, remote, changes, platform, install_dir, simhub_
         f.write("\n")
     say("%d file(s) updated; old versions in %s" % (len(done), backup))
     if platform == "windows":
-        steps = post_windows(root, home, changes, install_dir, simhub_dir, say)
+        steps = post_windows(root, home, changes, install_dir, simhub_dir, say) + move_motion_taps()
         if install_dir:
             shutil.copyfile(os.path.join(root, MANIFEST), os.path.join(install_dir, MANIFEST))
     else:
-        steps = post_linux(root, home, changes, say)
+        steps = post_linux(root, home, changes, say) + move_motion_taps()
     failed = False
     for ok, txt in steps:
         say(("  done: " if ok else "  NOT DONE: ") + txt)
@@ -817,11 +858,11 @@ def rollback(platform, repo, home, say, game_running, simhub_running, install_di
     say("%d file(s) back at %s; the %s versions are in %s" % (len(restore), old, mine, undo))
     changes = [(x["path"], x.get("role", ""), "changed") for x in files]
     if platform == "windows":
-        steps = post_windows(root, home, changes, install_dir, simhub_dir, say)
+        steps = post_windows(root, home, changes, install_dir, simhub_dir, say) + move_motion_taps()
         if install_dir and os.path.isfile(os.path.join(root, MANIFEST)):
             shutil.copyfile(os.path.join(root, MANIFEST), os.path.join(install_dir, MANIFEST))
     else:
-        steps = post_linux(root, home, changes, say)
+        steps = post_linux(root, home, changes, say) + move_motion_taps()
     failed = False
     for ok, txt in steps:
         say(("  done: " if ok else "  NOT DONE: ") + txt)

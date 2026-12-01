@@ -49,7 +49,8 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 
 1. Update check (asks first; a change to platform movement values needs YES typed, and the
    launcher is then not started by itself: the warning is shown again before you start it).
-2. Blockers (recorders, replay tools, old bridges) stop the start; the certificate check (a FAIL
+2. Blockers (recorders, replay tools, old bridges) stop the start; with Star Citizen running and a
+   capture server up, the capture server guard asks first (below); the certificate check (a FAIL
    waits for Repair or Continue anyway, nothing is started before that); leftovers stopped.
 3. Capture server, TLS self-test, bridge.
 4. Bridge self-test with zero motion, **only while SimHub is not running** (nothing reaches the rig).
@@ -61,7 +62,9 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
    notes. A launcher left open (also one without a window) is restarted: sc-launch.sh closes
    the old one first.
 7. After the game the launcher stays open; close it yourself.
-8. Closing the window stops the bridge, the capture server and the add-ons; SimHub stays.
+8. Closing the window stops the bridge, the capture server and the add-ons; SimHub stays. While Star
+   Citizen runs it asks first (default No): the game does not reconnect to a new capture server, so motion
+   stays off for the rest of that game session. Close the game first.
 9. Nothing closes Wine by itself. Wine clean-up happens on the button, or when the window closes if
    that option is on (off by default; settings menu or the card). The game prefix is never cleaned
    while Star Citizen runs; SimHub is closed only after you confirm: the rig checklist (motion
@@ -70,6 +73,28 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
    stays. The same choice applies to "End orphan and restart". Order: SimHub asked to close (wine taskkill), the prefix's
    `wineserver -k`, then whatever is left is ended. Shells with that WINEPREFIX are kept. Same code
    as `python3 ~/sc_start.py cleanup [game|simhub|all]`.
+
+**Capture server guard (2026-11-23).** The game's motion connector does not reconnect to a new
+capture server: restarting the capture server while Star Citizen runs means no motion and no shaker
+effects for the rest of that game session (seen on 21 Nov). So when the game runs and a capture server
+is already up, **Start motion** / **Restart motion** stop nothing and ask (bridge card):
+**Keep capture server** (recommended: only the bridge and the add-ons start again; the game stays
+connected; the TLS self-test is skipped because that server already serves the game) or
+**Restart everything…** (asks again; then restart the game too). **Stop motion** while the game runs says
+the same before it stops. With the game closed nothing changed. The terminal launcher asks the same in
+step 2 (`[k]eep / [r]estart / [q]uit`; without a terminal: keep; `SC_START_CAPTURE_WITH_GAME=keep|restart|quit`).
+
+**Local telemetry (Linux, game card).** The game's own telemetry stream (gRPC `127.0.0.1:2942`), read by
+the MFD (0.5.0+) and the LT recorder. The card shows its state: the 4.10.3 switch (`export
+GRPC_CLIENT_SERVER_ENABLED=true` as line 2 of LUG-Helper's `sc-launch.sh`), the 5.0 switch
+(`server.game.telemetry.enabled=1` in `user.cfg` of each game channel folder) and, while the game runs,
+whether port 2942 is open and what Game.log says. The **Local telemetry** tick box (setting
+`local_telemetry`: `ask` (default, nothing changed), `on`, `off`): on writes both switches now and checks /
+puts them back before every RSI Launcher start (a LUG-Helper update rewrites `sc-launch.sh`); off removes
+our lines. Every edit makes a dated backup first (`sc-launch.sh.bak.YYYYmmdd-HHMM`,
+`user.cfg.bak.…`) and `sc-launch.sh` is checked with `bash -n` (the original goes back on a failure).
+Changes apply at the next game start. Same code as `python3 ~/SC-Motion-Haptic-Bridge/scripts/sc_lt_setup.py
+status|on|off|check`; the terminal launcher prints the same checks before it starts the launcher.
 
 Problems go to the error log (`scm_errlog`, program `sc-control`): a child's traceback, a child
 that stops, a failed step, a crash of the window.

@@ -102,6 +102,12 @@ def _shared(name):
 
 
 PORTS = _shared("scm_ports")   # the one port table
+# CAPTURE SERVER GUARD (2026-11-23): the game's motion connector does not reconnect when the capture
+# server is restarted while Star Citizen runs (21 Nov: a whole session without motion). When the game
+# runs and a capture server is already up, step 2 asks: [k]eep it (only the bridge and the add-ons
+# start again; the game stays connected), [r]estart it anyway, or [q]uit. Without a terminal: keep.
+# SC_START_CAPTURE_WITH_GAME=keep|restart|quit answers it without a prompt.
+CAPTURE_WITH_GAME = os.environ.get("SC_START_CAPTURE_WITH_GAME", "ask").lower()
 PROC = _shared("scm_proc")     # the one process-matching rule
 
 
@@ -422,8 +428,37 @@ def tail(path, n=20):
         return "(no log)"
 
 
+def move_old_motion_taps():
+    """Before every bridge start: move motion taps still in taps.d (0.2.2-alpha.yawvr.1 / .2 wrote the
+    YawVR tap there) to taps.d/motion/, where versions without the YawVR output never read them. The
+    update check cannot do this for an update FROM those versions: their own (older) updater applies
+    the update and has no move step. Uses setup/common/scm_update.py's move_motion_taps (next to this
+    file in a Windows install folder). Never stops the start. -> [(ok, text)]."""
+    here = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+    try:
+        for d in (here, os.path.join(REPO_DIR or "", "setup", "common")):
+            if os.path.isfile(os.path.join(d, "scm_update.py")):
+                if d not in sys.path:
+                    sys.path.append(d)
+                import scm_update
+                break
+        else:
+            return []
+        mover = getattr(scm_update, "move_motion_taps", None)
+        out = mover() if mover else []
+    except Exception as e:  # noqa: BLE001  never stops the start
+        say("note: old motion tap files not checked (%s: %s)" % (type(e).__name__, e))
+        return []
+    for ok, text in out:
+        say(("" if ok else "WARNING: ") + text)
+    return out
+
+
 def start_logged(cmd, name, logname, **kw):
-    """Start a child whose output goes to a rotating log (5 MB, one backup)."""
+    """Start a child whose output goes to a rotating log (5 MB, one backup). Before the bridge (the
+    tee reads the tap files when it starts): move_old_motion_taps()."""
+    if name == "bridge":
+        move_old_motion_taps()
     path = os.path.join(LOG_DIR, logname)
     lg = logging.getLogger(logname)
     lg.setLevel(logging.INFO)
@@ -992,6 +1027,52 @@ def addon_leftovers(cmds=None):
     return out
 
 
+def capture_guard(game_running):
+    """CAPTURE SERVER GUARD: -> True = keep the running capture server (start only the bridge and add-ons)."""
+    if not game_running:
+        return False
+    pids = [pid for pid, _c in scan(*CAPTURE_NEEDLES)]
+    if not pids:
+        return False
+    say("Star Citizen is running and a capture server is already up (pid %s). Restarting it cuts the game's "
+        "motion connection and the game does not reconnect: no motion until the game is restarted."
+        % ", ".join(map(str, pids)))
+    ans = CAPTURE_WITH_GAME
+    if ans not in ("keep", "restart", "quit"):
+        if not sys.stdin.isatty():
+            ans = "keep"
+        else:
+            while True:
+                a = input("  [k]eep it (only the bridge and add-ons start again; recommended), [r]estart it anyway, "
+                          "or [q]uit? ").strip().lower()
+                if a in ("k", "keep", "r", "restart", "q", "quit"):
+                    ans = {"k": "keep", "r": "restart", "q": "quit"}.get(a, a)
+                    break
+    if ans == "quit":
+        fail("stopped: you chose not to touch the running capture server", level="warning")
+    if ans == "restart":
+        say("restarting the capture server as you chose; restart the game afterwards for motion")
+        return False
+    return True
+
+
+def lt_preflight():
+    """Read-only: the game's local telemetry switches (sc-launch.sh line, user.cfg) before the launcher starts.
+    Linux only; never stops the start (scm_lt.py next to the bridge's setup/common; missing = no lines)."""
+    if os.name == "nt":
+        return
+    try:
+        d = os.path.join(REPO_DIR, "setup", "common")
+        if d not in sys.path:
+            sys.path.append(d)
+        import scm_lt
+        for c in scm_lt.preflight(SC_LAUNCH, GAME_PREFIX, game_running=False):
+            mark = {"ok": "ok", "warn": "WARNING", "fail": "WARNING", "off": "off", "info": "info"}.get(c["light"], c["light"])
+            say("local telemetry (%s): %s %s" % (c["name"].replace("LT ", ""), mark, c["text"]))
+    except Exception as e:  # noqa: BLE001  an optional check
+        say("local telemetry check skipped (%s)" % e)
+
+
 def start_addons(cmds):
     """Start each add-on; one that fails to start is reported, never stops the launcher."""
     env = dict(os.environ, SC_BRIDGE_DIR=ADDON_BRIDGE_DIR)   # where the bridge (and its field database) is
@@ -1124,8 +1205,11 @@ def main():
     say("game already running: %s   SimHub already running: %s" % (
         "yes" if game_running else "no", "yes" if simhub_running else "no"))
 
-    # 2. leftovers from an earlier run
+    # 2. leftovers from an earlier run (a capture server serving the running game: see CAPTURE SERVER GUARD)
+    keep_server = capture_guard(game_running)
     for needles, name in ((BRIDGE_NEEDLES, "bridge"), (CAPTURE_NEEDLES, "capture server")):
+        if keep_server and name == "capture server":
+            continue
         for pid, cmd in scan(*needles):
             say("stopping leftover %s (pid %d)" % (name, pid))
             stop_pid(pid, name)
@@ -1133,7 +1217,7 @@ def main():
     for pid, name in addon_leftovers(addons):
         say("stopping leftover add-on %s (pid %d)" % (name, pid))
         stop_pid(pid, "add-on %s" % name)
-    busy_tcp = listening("tcp", CAPTURE_PORT_TCP)
+    busy_tcp = "" if keep_server else listening("tcp", CAPTURE_PORT_TCP)
     busy_udp = listening("udp", BRIDGE_PORT_UDP)
     if busy_tcp or busy_udp:
         print(busy_tcp)
@@ -1142,13 +1226,17 @@ def main():
             CAPTURE_PORT_TCP, BRIDGE_PORT_UDP))
 
     # 3. capture server
-    srv, srv_log = start_logged(CAPTURE_CMD, "capture server", "capture_server.log")
-    STATE["server"] = srv
-    wait_for(lambda: listening("tcp", CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
-    say("capture server listening on 127.0.0.1:%d" % CAPTURE_PORT_TCP)
-    # 3b. TLS self-test against the certificate the game trusts
-    if not cert_gate("selftest", "self-test"):
-        STATE["cert_ok"] = False
+    if keep_server:
+        say("capture server kept running (pid %s): the game stays connected; TLS self-test skipped" %
+            ", ".join(str(pid) for pid, _c in scan(*CAPTURE_NEEDLES)))
+    else:
+        srv, srv_log = start_logged(CAPTURE_CMD, "capture server", "capture_server.log")
+        STATE["server"] = srv
+        wait_for(lambda: listening("tcp", CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
+        say("capture server listening on 127.0.0.1:%d" % CAPTURE_PORT_TCP)
+        # 3b. TLS self-test against the certificate the game trusts
+        if not cert_gate("selftest", "self-test"):
+            STATE["cert_ok"] = False
 
     # 4. bridge
     brg, brg_log = start_logged(BRIDGE_CMD, "bridge", "bridge.log")
@@ -1233,6 +1321,7 @@ def main():
     if game_running:
         say("game already running; not launching it again")
     else:
+        lt_preflight()
         game = subprocess.Popen([SC_LAUNCH], cwd=GAME_PREFIX, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, start_new_session=True)
         say("started sc-launch.sh (pid %d); its own log is sc-launch.log in the game prefix" % game.pid)
