@@ -24,7 +24,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "96958a7833fba9d4e94e1aafa39be87400c9474280d9a999b72baf25e35fa0a2"
+   "sha256": "b8a28b4773e7980c76e87b601d59de4546737b6bfd9e60662828817a40c6264d"
   },
   "LICENSE": {
    "role": "doc",
@@ -340,7 +340,7 @@
   },
   "setup/windows/sc_install_win.py": {
    "role": "setup",
-   "sha256": "47f041fdea94234bca04221781ad9bfee38d341673434536d36230ac5833d6d7"
+   "sha256": "c6c1f5a07da2bbf30c87b52fd72e84e665185bf7ed39f3855d734d4ee0527c4d"
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
@@ -368,7 +368,7 @@
   },
   "setup/wizard/wiz_core.py": {
    "role": "setup",
-   "sha256": "a6662e2f1dc60c8a68def3172e1b76987b2bf8fe84dc0efc51e83be611a6173c"
+   "sha256": "589e177b495cf721c826bc5ae3416e90828086ca385bf0dfc2d30fd37d298baf"
   },
   "setup/wizard/wiz_runner.py": {
    "role": "setup",
@@ -376,7 +376,7 @@
   },
   "setup/wizard/wiz_window.py": {
    "role": "setup",
-   "sha256": "1fde996ffeaa2325a25bf2213ae29f790ed7f316007a2ca5d2a303da1f4a69c9"
+   "sha256": "9ab56627b4868569bd9a0b93ee3a2cb51bbf8d0355b124fc01612cfd88334e0a"
   },
   "telemetry/sc_fields.json": {
    "role": "data",
@@ -402,6 +402,10 @@
    "role": "setup",
    "sha256": "ac63999b42fe2b6578293c11d43eeff5ec36fe85c2a8357b6c601c196681106a"
   },
+  "tools/sc_fake_game.py": {
+   "role": "setup",
+   "sha256": "3f68569ceb6f3e8ec28d2ddb7beda5fda4269a5f82547df557d6e4936974e593"
+  },
   "tools/scm_manifest.py": {
    "role": "setup",
    "sha256": "733a74ec790fc58b79666adcf175b9e43dddee8511d6a007a6c5fd483d14d7f9"
@@ -409,6 +413,6 @@
  },
  "motion_values_changed": false,
  "name": "SC-Motion-Haptic-Bridge",
- "tag": "v0.3.0-alpha.installer.1",
- "version": "0.3.0-alpha.installer.1"
+ "tag": "v0.3.0-alpha.installer.2",
+ "version": "0.3.0-alpha.installer.2"
 }

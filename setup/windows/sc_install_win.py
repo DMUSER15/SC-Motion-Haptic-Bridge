@@ -360,14 +360,16 @@ def s_shortcut():
 
 
 def a_shortcut():
+    # the Start menu folder is missing on a fresh profile (found by the clean-PC CI run, 2026-12-01)
+    os.makedirs(os.path.dirname(LNK), exist_ok=True)
     with open(CMD, "w") as f:
         f.write('@echo off\r\nset SC_START_HOLD=1\r\n"%s" "%%~dp0sc_start_win.py" %%*\r\n' % sys.executable)
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='%s'; "
           "$s.WorkingDirectory='%s'; $s.Description='Star Citizen motion pipeline, SimHub, then the RSI Launcher'; "
           "$s.Save()" % (LNK.replace("'", "''"), CMD.replace("'", "''"), INSTALL.replace("'", "''")))
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                       capture_output=True, text=True)
-    return os.path.isfile(LNK), (r.stdout + r.stderr).strip() or "created"
+                       capture_output=True, text=True, timeout=120)
+    return os.path.isfile(LNK), " ".join((r.stdout + r.stderr).split()) or "created"
 
 
 PYSIDE = "py -3 -m pip install --user PySide6"

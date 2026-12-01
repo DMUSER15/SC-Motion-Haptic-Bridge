@@ -891,10 +891,16 @@ class Setup(QtWidgets.QMainWindow):
         self.cw_btn = QtWidgets.QPushButton("Open the control window")
         self.cw_btn.clicked.connect(self.open_control_window)
         b.addWidget(self.cw_btn)
+        self.fake_btn = QtWidgets.QPushButton("Test the connection without the game")
+        self.fake_btn.setToolTip("Connects to the running motion bridge the way the game does (certificate, "
+                                 "handshake, telemetry). It never reports a pilot seat, so nothing moves.")
+        self.fake_btn.clicked.connect(self.fake_game_test)
+        b.addWidget(self.fake_btn)
         b.addStretch(1)
         lay.addLayout(b)
         self.live_rows = RowList()
         lay.addWidget(self.live_rows, 1)
+        self.fake_rows = {}
         for key, title in (("capture", "Capture server running and listening on port 61666"),
                            ("bridge", "Motion bridge running"),
                            ("simhub", "SimHub running"),
@@ -904,6 +910,33 @@ class Setup(QtWidgets.QMainWindow):
                            ("dbox", "No D-BOX program in the way")):
             self.live_rows.row(key, title).set("off", "waiting …")
         self.live_running = False
+
+    def fake_game_test(self):
+        """tools/sc_fake_game.py (safe mode) against the running bridge: one row per stage."""
+        argv = W.fake_game_argv(self.python, self.program["root"], "--seconds", "5")
+        if not argv:
+            self.info("This program folder has no connection test yet (it comes with 0.3.0).")
+            return
+        r = self.live_rows.row("fake", "Connection test without the game", top=True)
+        r.set("RUNNING", "connecting like the game does …")
+        self.fake_result = None
+
+        def done(res):
+            if isinstance(res, Exception):
+                r.set("FAIL", str(res))
+                return
+            code, lines, events = res
+            st = [e for e in events if e.get("ev") == "game_stage"]
+            self.fake_result = {"code": code, "stages": st}
+            bad = next((e for e in st if e["status"] == "FAIL"), None)
+            if code == 0:
+                r.set("DONE", "Every stage passed: certificate, handshake and telemetry reach the bridge. If the game "
+                      "still does not connect, the game side is the problem (D-BOX software, or start order).")
+            elif bad:
+                r.set("FAIL", "Stage \"%s\" failed: %s. %s" % (bad["stage"], bad["detail"], bad.get("why", "")))
+            else:
+                r.set("FAIL", "The test did not finish (exit %s)." % code, output=lines[-12:])
+        self.work("Testing the connection without the game", lambda: self.run_engine(argv), done)
 
     def enter_connect(self):
         self.live_timer.start(LIVE_INTERVAL_MS)
@@ -1019,6 +1052,8 @@ class Setup(QtWidgets.QMainWindow):
                 L.append("  " + json.dumps(e))
         L.append("== connection test (last)")
         L.append("  " + json.dumps(self.last_live))
+        L.append("== connection test without the game")
+        L.append("  " + json.dumps(getattr(self, "fake_result", None)))
         L.append("== not done")
         for t, d in self.failed_summary:
             L.append("  %s: %s" % (t, d))

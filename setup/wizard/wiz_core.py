@@ -575,6 +575,13 @@ def verifier_argv(python, root):
     return list(python) + [os.path.join(root, "setup", "linux", "sc_motion_verify.py")]
 
 
+def fake_game_argv(python, root, *args):
+    """tools/sc_fake_game.py of the program folder (0.3.0+): the connection test without the game.
+    Without --motion it never reports a pilot seat, so nothing moves."""
+    p = os.path.join(root, "tools", "sc_fake_game.py")
+    return (list(python) + [p] + list(args)) if os.path.isfile(p) else None
+
+
 def runner_path():
     """wiz_runner.py: next to this file (also inside the frozen program)."""
     return os.path.join(HERE, "wiz_runner.py")
