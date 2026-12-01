@@ -44,7 +44,7 @@
   },
   "config/effects.json": {
    "role": "user",
-   "sha256": "8391d3b9f1a660b4c4a079693224e8c385b1dedc464ef52e220c8a45682a2a82"
+   "sha256": "49810800fc585c13a3c3be75ac75d5eb897382c0f93a3c993de7eb87705bbcef"
   },
   "config/icons/sc-motion.svg": {
    "role": "doc",
