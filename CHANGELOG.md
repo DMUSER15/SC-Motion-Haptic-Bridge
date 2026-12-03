@@ -4,6 +4,23 @@
 
 0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. The motion values do not change; the bridge (4.3.3 / 4.3.4) only finds the ship name in more cases. The version has no "-alpha" any more.
 
+### A working D-BOX connector for new users (installer.5)
+- HaptiSync's 3.x connector does not connect to the bridge (tested on Windows and on a Linux rig), so the tools now report 3.x as **FAIL**; `repair` keeps it as it is and says how to get a working version.
+- **Connector 1.0.0.20036** works with the bridge: the capture server now also answers this connector's call style. It is inside D-BOX's own still-public **Motion Core 11.6.0** download. New: `sc_lmcert.py connector fetch` (Windows: `sc_cert_win.py lmcert connector fetch`) and the button **Get connector from D-BOX…** in Motion Bridge Control (shown only when the connector check fails) download it from d-box.com, check its checksum, take the connector out with **7-Zip** and put it in place with a backup. We never host D-BOX's files. 7-Zip is needed only for this, not for the install.
+- **Collect logs** also takes the connector's own logs from D-BOX's LiveMotion folders and writes `dbox.txt`: the files there with size, date and a short checksum (certificates listed, never their content), the connector version, and on Windows D-BOX's registry entry for Star Citizen and the state of the three D-BOX services. Useful when the game never connects.
+- `tools/sc_fake_game.py --unary` tests the connection the way connector 1.0.0.20036 talks.
+- Docs: with the game running, the launcher asks keep / restart / quit (keep is the default: the game connects only once per session); use Collect logs for bug reports; download the zip from **Releases**, not the green Code button.
+- Build: GitHub Actions moved to their current versions.
+
+### No motion on Windows although every check passed: the D-BOX connector version (Windows tester)
+- The game loads D-BOX's connector `C:\ProgramData\D-BOX\Gaming\LiveMotion\StarCitizen\dbxLive64.dll`. On the tester's PC an old D-BOX game pack for Star Citizen had left version 1.1 there: the game never connected to the bridge (no motion, no shaker effects, no connector log), while the certificate, the capture server and the bridge all passed. Version 2.0.0.20040 in that place fixed it. HaptiSync's own 3.0 copy did not connect on that PC either.
+- New: `sc_lmcert.py connector` (Windows: `sc_cert_win.py lmcert connector`) names the version: PASS for 2.x, FAIL for 1.x, WARN for 3.x and unknown versions. Shown by the verifiers (`connector version`), the installers' footprint step, the terminal launcher and Motion Bridge Control's start-up steps (a note, never blocking), and in Collect logs' `summary.txt`.
+- `repair` replaces a 1.x connector with a 2.x copy found on the PC (a saved working copy, or HaptiSync's copy when that is 2.x), backup first. `connector install FILE` puts a 2.x file you were given in place. The working copy is kept in `sc-motion/connector-good` next to the vault, so `repair` can put it back after a D-BOX update.
+- `repair` and `connector install` also add the connector's log settings when they are missing (never overwritten), so the connector writes `LiveMotionConnector.log` next to the game.
+- Do not uninstall D-BOX HaptiSync for this: it can remove the whole `LiveMotion` folder.
+
+## 0.2.3-alpha.yawvr.3 (testing branch `yawvr-testing`, no release)
+
 ### Motion Bridge Control, uninstaller, release lines (installer.4)
 - **Motion Bridge Control** is the new name of the control window: Start menu entry, window title, Linux menu entry, setup program and messages. The old Start menu entry "Star Citizen Motion - Control window" (and the old Linux menu name) is replaced the first time the installer, the launcher or the window runs.
 - **Uninstaller (Windows)**: Settings → Apps → **Motion Bridge Control** → Uninstall, the Start menu entry **Uninstall Motion Bridge Control**, or **Uninstall…** on the setup program's first page. It lists what it will do and asks first; puts D-BOX's original certificate back in every copy that holds yours (a copy D-BOX never had is moved out), moves the SC Haptics plugin and the Star Citizen game definition out of SimHub (into `sc_motion_uninstall_backup`), removes the Start menu entries, the Apps entry and the program folders, and removes your settings only if you choose it. If D-BOX's or SimHub's part fails, the program stays so you can run it again. A git clone is never deleted. Installer step 14 writes the Apps entry; updates keep its version current.

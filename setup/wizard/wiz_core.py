@@ -697,7 +697,8 @@ WINGET = ["winget", "install", "-e", "--silent", "--accept-package-agreements", 
 # where to download by hand when winget itself is missing (Windows 10 without "App Installer")
 WINGET_URLS = {"Python.Python.3.13": "https://www.python.org/downloads/windows/",
                "ShiningLight.OpenSSL.Light": "https://slproweb.com/products/Win32OpenSSL.html",
-               "Microsoft.DotNet.SDK.8": "https://dotnet.microsoft.com/download/dotnet/8.0"}
+               "Microsoft.DotNet.SDK.8": "https://dotnet.microsoft.com/download/dotnet/8.0",
+               "7zip.7zip": "https://www.7-zip.org/download.html"}
 
 
 def winget_missing():

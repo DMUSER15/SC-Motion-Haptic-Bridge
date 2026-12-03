@@ -6,6 +6,16 @@ Message schema: motion_desc.bin, written by hand in tools/motion_schema.py. Look
 order: env SC_MOTION_DESC; next to this script (following a symlink into the repository);
 next to the symlink itself; ~/motion_desc.bin.
 Certificate pair: ~/lm.crt and ~/lm.key (sc_lmcert.py).
+
+Two connector styles (2026-12-03):
+- connector 2.0.0.20040: GetIdentification, then one bidirectional LiveMotionStream whose requests carry
+  the call in a oneof (initialize, register_event, start, post_event, ...).
+- connector 1.0.0.20036 (D-BOX Motion Core 11.6.0): one unary call per request, same package and the
+  same parameter messages: /dbox.proto.v1.LiveMotion/Initialize, RegisterEvent, Open, ResetState, Start,
+  PostEvent, Stop, ... (Observed with a diagnostic server on the Linux rig: every body decodes and
+  re-encodes byte for byte as the stream's *Param message). Each unary call is wrapped into a
+  LiveMotionRequest and handled by the same code as the stream; the answer is an empty message (result 0),
+  which the connector accepted for every call in that test.
 """
 import grpc, os, sys, time, json, socket, threading
 from concurrent import futures
@@ -83,47 +93,83 @@ def ident(req, ctx):
     r.single_client_mode = False
     r.current_client_count = 0
     return r
+def req_name(req):
+    name = "unknown"
+    for o in Req.DESCRIPTOR.oneofs:
+        w = req.WhichOneof(o.name)
+        if w:
+            name = w
+    return name
+
+
+def handle(req, name):
+    """One request (stream or unary): register events, forward posts, log the rest. -> LiveMotionResponse."""
+    with lock:
+        counts[name] = counts.get(name, 0) + 1
+        n = counts[name]
+    if name == "register_event":
+        ed = req.register_event.eventDefinition
+        defs[ed.eventKey] = [(f.type, f.meaning, f.offset) for f in ed.fieldDef]
+    if name.startswith("post_event"):
+        handle_post(getattr(req, name).eventInfo)
+    else:
+        logline("=== %s #%d t=%.3f" % (name, n, time.time()))
+        logline(text_format.MessageToString(req))
+        if n <= 2:
+            print("stream req:", name, "#%d" % n, flush=True)
+    resp = Resp()
+    resp.request_id = req.request_id
+    resp.timestamp = int(time.time() * 1000)
+    resp.result_code = 0
+    if name == "heartbeat":
+        resp.heartbeat_response.server_timestamp = int(time.time() * 1000)
+        resp.heartbeat_response.client_timestamp = req.heartbeat.client_timestamp
+        resp.heartbeat_response.connected_clients = 1
+    elif name.startswith("post_events"):
+        resp.post_events_reply.SetInParent()
+    elif name.startswith("post_event"):
+        pass
+    else:
+        resp.reply.SetInParent()
+    return resp
+
+
 def stream(it, ctx):
     print("stream opened", flush=True)
     for req in it:
-        name = "unknown"
-        for o in Req.DESCRIPTOR.oneofs:
-            w = req.WhichOneof(o.name)
-            if w:
-                name = w
-        with lock:
-            counts[name] = counts.get(name, 0) + 1
-            n = counts[name]
-        if name == "register_event":
-            ed = req.register_event.eventDefinition
-            defs[ed.eventKey] = [(f.type, f.meaning, f.offset) for f in ed.fieldDef]
-        if name.startswith("post_event"):
-            handle_post(getattr(req, name).eventInfo)
-        else:
-            logline("=== %s #%d t=%.3f" % (name, n, time.time()))
-            logline(text_format.MessageToString(req))
-            if n <= 2:
-                print("stream req:", name, "#%d" % n, flush=True)
-        resp = Resp()
-        resp.request_id = req.request_id
-        resp.timestamp = int(time.time() * 1000)
-        resp.result_code = 0
-        if name == "heartbeat":
-            resp.heartbeat_response.server_timestamp = int(time.time() * 1000)
-            resp.heartbeat_response.client_timestamp = req.heartbeat.client_timestamp
-            resp.heartbeat_response.connected_clients = 1
-        elif name.startswith("post_events"):
-            resp.post_events_reply.SetInParent()
-        elif name.startswith("post_event"):
-            pass
-        else:
-            resp.reply.SetInParent()
-        yield resp
+        yield handle(req, req_name(req))
     print("stream closed; posts per event:", pcounts, flush=True)
+
+
+# connector 1.0.0.20036: unary method name -> LiveMotionRequest oneof field (its *Param message)
+UNARY = {"Initialize": "initialize", "Terminate": "terminate", "Open": "open", "Close": "close",
+         "Start": "start", "Stop": "stop", "RegisterEvent": "register_event",
+         "SetOpenExtraSessions": "set_open_extra_sessions", "ResetState": "reset_state",
+         "PostEvent": "post_event", "PostEventToSession": "post_event_to_session",
+         "PostEvents": "post_events", "PostEventsToSession": "post_events_to_session",
+         "Heartbeat": "heartbeat"}
+unary_seen = set()
+
+
+def unary(field):
+    ptype = Req.DESCRIPTOR.fields_by_name[field].message_type
+
+    def call(raw, ctx):
+        req = Req()
+        param = message_factory.GetMessageClass(ptype).FromString(raw)
+        getattr(req, field).CopyFrom(param)
+        if field not in unary_seen:
+            unary_seen.add(field)
+            print("unary call:", field, "(connector 1.0.x style)", flush=True)
+        handle(req, field)
+        return b""          # empty message = result 0 (accepted by connector 1.0.0.20036)
+    return call
 ser = lambda m: m.SerializeToString()
 handlers = grpc.method_handlers_generic_handler(PKG + ".LiveMotion", {
     "GetIdentification": grpc.unary_unary_rpc_method_handler(ident, request_deserializer=IdReq.FromString, response_serializer=ser),
     "LiveMotionStream": grpc.stream_stream_rpc_method_handler(stream, request_deserializer=Req.FromString, response_serializer=ser),
+    **{m: grpc.unary_unary_rpc_method_handler(unary(f), request_deserializer=None, response_serializer=None)
+       for m, f in UNARY.items() if f in Req.DESCRIPTOR.fields_by_name},
 })
 key = open(H + "/lm.key", "rb").read()
 crt = open(H + "/lm.crt", "rb").read()

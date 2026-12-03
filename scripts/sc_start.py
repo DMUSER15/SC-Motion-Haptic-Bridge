@@ -19,6 +19,9 @@ Order:
      livemotion.crt changed by a patch, key/cert mismatch, expired) asks: abort, or continue
      with a warning that motion telemetry may be disabled. Skipped with a warning if
      sc_lmcert.py is missing.
+     Then the connector version (2026-12-02): python3 ~/sc_lmcert.py connector (read-only). Only a
+     note: a connector the game never starts (an old 1.x) or HaptiSync's 3.x (never connects either) is named with the
+     fix; start-up continues.
   1c. Bridge layout (2026-10-23): the bridge lm_simhub4t.py packs the fields of SimHub's
      registered game definition ("Star Citizen.simdef"); if that file cannot be read or has a
      field the bridge does not support, stop here with the reason.
@@ -871,17 +874,29 @@ def cmd_stop():
     say("done; SimHub left running")
 
 
-def run_lmcert(action):
-    """Run sc_lmcert.py <action>; returns (exit code or None if not run, output text)."""
+def run_lmcert(action, *more, timeout=60):
+    """Run sc_lmcert.py <action> [more...]; returns (exit code or None if not run, output text)."""
     if not os.path.exists(LMCERT_SCRIPT):
         return None, "%s not found" % LMCERT_SCRIPT
     try:
-        r = subprocess.run([sys.executable, LMCERT_SCRIPT, action], capture_output=True,
-                           text=True, timeout=60)
+        r = subprocess.run([sys.executable, LMCERT_SCRIPT, action] + list(more), capture_output=True,
+                           text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return 99, "sc_lmcert.py %s did not finish within 60 s" % action
+        return 99, "sc_lmcert.py %s did not finish within %d s" % (" ".join((action,) + more), timeout)
     out = (r.stdout + r.stderr).strip()
     return r.returncode, out
+
+
+def connector_note():
+    """Name the D-BOX connector version (read-only; never blocks the start). -> exit code or None."""
+    rc, out = run_lmcert("connector")
+    if rc not in (0, 9, 10):            # older sc_lmcert without 'connector', or not found
+        return None
+    last = out.splitlines()[-1] if out else ""
+    say(last if rc == 0 else "WARNING: " + last)
+    if rc == 10:
+        say("  without a working connector the game sends no telemetry: no motion and no shaker effects")
+    return rc
 
 
 def cert_gate(action, what):
@@ -1248,6 +1263,7 @@ def main():
 
     # 1b. certificate pre-flight (read-only) - see CERTIFICATE PRE-FLIGHT above
     STATE["cert_ok"] = cert_gate("check", "check")
+    connector_note()
 
     # Only a running StarCitizen.exe counts as "game running". A launcher left in the tray from
     # an earlier session is restarted: sc-launch.sh itself runs 'wineserver -k' on the game

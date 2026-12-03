@@ -3,6 +3,7 @@
 
   py -3 sc_cert_win.py lmcert status|check|selftest|repair|new [copy-subject]|activate|rollback|footprint minimal|all
   py -3 sc_cert_win.py lmcert vault status|save|restore
+  py -3 sc_cert_win.py lmcert connector | connector install [FILE] | connector fetch [ZIP]
   py -3 sc_cert_win.py certswap status|original|custom
 
 Same commands, rules, backups and exit codes as on Linux (see those scripts). Differences:
@@ -40,6 +41,7 @@ def load():
     """Import sc_certswap with Windows process checks, then sc_lmcert (which imports it)."""
     import sc_certswap as cs
     cs.procs_with_arg = winproc.procs_with_arg
+    os.environ.setdefault("SC_LMCERT_CMD", 'py -3 "%s" lmcert' % os.path.join(HERE, "sc_cert_win.py"))
     import sc_lmcert as lm
     return cs, lm
 

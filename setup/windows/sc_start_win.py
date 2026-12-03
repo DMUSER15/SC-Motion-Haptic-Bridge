@@ -122,14 +122,14 @@ def cached_processes(ttl=1.0):
     return processes
 
 
-def run_lmcert(action):
+def run_lmcert(action, *more, timeout=60):
     if not os.path.exists(CERT_WIN):
         return None, "%s not found" % CERT_WIN
     try:
-        r = subprocess.run([sys.executable, CERT_WIN, "lmcert", action], capture_output=True,
-                           text=True, timeout=60)
+        r = subprocess.run([sys.executable, CERT_WIN, "lmcert", action] + list(more), capture_output=True,
+                           text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return 99, "sc_cert_win.py lmcert %s did not finish within 60 s" % action
+        return 99, "sc_cert_win.py lmcert %s did not finish within %d s" % (" ".join((action,) + more), timeout)
     return r.returncode, (r.stdout + r.stderr).strip()
 
 

@@ -12,7 +12,9 @@ pre-selected, Enter accepts it. --select shows the menu even when a prefix is al
 
 First the DEPENDENCIES are checked and the install locations assigned. apply changes nothing
 at all until every dependency is DONE:
-  D1 prereqs       python-grpcio, python-protobuf, openssl (prints the pacman line; installs nothing)
+  D1 prereqs       python-grpcio, python-protobuf, openssl, 7zip (prints the pacman line; installs nothing).
+                    7-Zip (0.3.1) takes the D-BOX connector 1.0.0.20036 out of D-BOX's own Motion Core
+                    installer for a PC without a working connector (sc_lmcert.py connector fetch)
   D2 star-citizen  the LUG-Helper prefix to use. All prefixes found are listed. An explicit choice
                    wins (--game-prefix, then env SC_GAME_PREFIX, then the one saved by an earlier
                    apply in ~/.config/sc-motion/config.json); without one, a single prefix found is
@@ -238,6 +240,12 @@ def s_footprint(c):
             return "BLOCKED", "needs step %d" % need
     rc, out = run_tool("sc_lmcert.py", "check", env=c.env)
     if rc in (0, 9):
+        crc, cout = run_tool("sc_lmcert.py", "connector", env=c.env)
+        if crc == 10 and last(cout).endswith(" repair"):
+            return "TODO", last(cout)          # repair puts the working copy saved on this PC back
+        if crc in (9, 10):
+            z = C.sevenzip_note() if crc == 10 else ""
+            return "DONE", last(out) + "; " + last(cout) + ((" " + z) if z else "")
         return "DONE", last(out)
     state, det = C.footprint_todo(c.dc, CRT, "sc_lmcert.py repair")
     if state == "TODO":

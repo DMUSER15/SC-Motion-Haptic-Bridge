@@ -31,8 +31,8 @@ jobs:
         os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Tools
@@ -68,7 +68,7 @@ jobs:
         run: |
           $p = Start-Process -FilePath dist\SC-Motion-Setup.exe -ArgumentList '--selftest','.' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "selftest exit $($p.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: SC-Motion-Setup-${{ runner.os }}
           path: dist/*

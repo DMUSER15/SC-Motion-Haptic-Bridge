@@ -11,7 +11,8 @@ variables, the saved choice, Windows' installed-programs list and the usual fold
 fixed drive). With several RSI Launchers or SimHubs, apply shows a numbered menu
 (Enter = the pre-selected one); --select shows the menus again to change a saved choice.
 apply changes nothing until every dependency is DONE:
-  D1 prereqs       Python modules grpcio + protobuf, openssl.exe
+  D1 prereqs       Python modules grpcio + protobuf, openssl.exe. 7-Zip is NOT needed here: only for
+                    sc_cert_win.py lmcert connector fetch (a PC without a working connector; step 7 names it)
   D2 star-citizen  RSI Launcher (required); a Star Citizen game build, any channel (LIVE, PTU, EPTU,
                    TECH-PREVIEW, HOTFIX; shown, only used for checks, never required)
   D3 dbox          D-BOX HaptiSync Center installed (connector in C:\\ProgramData\\D-BOX\\...)
@@ -285,6 +286,12 @@ def s_footprint():
             return "BLOCKED", "needs step %d" % n
     rc, out = cert_tool("lmcert", "check")
     if rc in (0, 9):
+        crc, cout = cert_tool("lmcert", "connector")
+        if crc == 10 and last(cout).endswith(" repair"):
+            return "TODO", last(cout)          # repair puts the working copy saved on this PC back
+        if crc in (9, 10):
+            z = C.sevenzip_note() if crc == 10 else ""
+            return "DONE", last(out) + "; " + last(cout) + ((" " + z) if z else "")
         return "DONE", last(out)
     state, det = C.footprint_todo(DRIVE, CRT, "lmcert repair")
     if state == "TODO":

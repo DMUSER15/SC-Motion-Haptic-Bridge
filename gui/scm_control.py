@@ -75,7 +75,9 @@ TASK_NAMES = {"start": "starting the motion pipeline", "stop": "stopping the mot
               "simhub": "starting SimHub", "simhub-restart": "ending the stuck SimHub and starting it again",
               "game": "starting the RSI Launcher", "repair": "repairing", "wine": "cleaning up Wine",
               "update-check": "checking for updates", "update": "updating", "mfd-install": "installing the MFD add-on",
-              "mfd-connect": "restarting the bridge for the MFD", "lt": "setting the local telemetry switches"}
+              "mfd-connect": "restarting the bridge for the MFD", "lt": "setting the local telemetry switches",
+              "connector-fetch": "getting the D-BOX connector from D-BOX's Motion Core download",
+              "7zip": "installing 7-Zip"}
 
 
 def load_settings(path=SETTINGS_PATH):
@@ -420,7 +422,7 @@ class Control:
     def watch_children(self):
         """Children that stopped by themselves are recorded once (error log)."""
         sc = self.sc
-        if self.st["pipeline"] != "running" or getattr(self, "_restarting", False):
+        if self.st["pipeline"] != "running" or getattr(self, "_restarting", False) or getattr(self, "_stopping", False):
             return      # a bridge / MFD restart of our own is not a child that stopped by itself
         for key, name, log in (("bridge", "bridge", "bridge.log"), ("server", "capture server", "capture_server.log")):
             p = sc.STATE.get(key)
@@ -601,6 +603,23 @@ class Control:
             self.st["cert"].update(check=rc, text=text, light=light, out=out)
         return rc
 
+    def connector_check(self):
+        """D-BOX connector version (sc_lmcert.py connector, read-only). -> (rc, text); rc None = not
+        checked (older certificate tool). Never blocks the start: a FAIL is shown as a warning."""
+        try:
+            rc, out = self.sc.run_lmcert("connector")
+        except Exception as e:  # noqa: BLE001
+            return None, "not checked (%s)" % e
+        if rc not in (0, 9, 10):
+            return None, "not checked"
+        last = out.splitlines()[-1] if out else ""
+        text = last.split(": ", 1)[1] if last.startswith("CONNECTOR ") and ": " in last else last
+        if rc == 10:
+            text = "NOT WORKING: " + text
+        with self.lock:
+            self.st["connector"] = {"check": rc, "text": text}
+        return rc, text
+
     def start_pipeline(self, override_cert=False, capture=None):
         """The start-up steps. An unexpected error in any step stops what was started (bridge,
         capture server, add-ons) and leaves the pipeline "failed", never "starting".
@@ -671,6 +690,9 @@ class Control:
         with self.lock:
             self.st["cert"]["override"] = not cert_ok
         self._step("certificate", "ok" if rc == 0 else "warn", self.st["cert"]["text"])
+        crc, ctext = self.connector_check()
+        if crc is not None:
+            self._step("connector", "ok" if crc == 0 else "warn", ctext)
         addons = sc.addon_commands()
         if callable(getattr(sc, "stop_leftovers", None)):
             # this window holds the pipeline lock, so these really are leftovers (their owner has exited)
@@ -755,6 +777,16 @@ class Control:
                 self._step("SimHub", "ok", "already running; not starting another one")
                 self.active_game_check()
         return True
+
+    def _cleanup_quietly(self, why):
+        """Stop the pipeline on purpose without the child watcher reporting the stopped bridge as a crash
+        (VM test 2026-12-02: Repair showed "WARNING: the bridge has stopped (exit code 1)")."""
+        self._stopping = True
+        try:
+            self.sc.cleanup()
+            self._set(pipeline="stopped", pipeline_detail=why)
+        finally:
+            self._stopping = False
 
     def stop_pipeline(self, why="stopped from the window"):
         self.sc.cleanup()
@@ -1038,6 +1070,59 @@ class Control:
             self.start_pipeline()
         return ok
 
+    # ---- D-BOX connector for a PC without a working one (0.3.1)
+    SEVENZIP_LINUX = "sudo pacman -S --needed 7zip   (Debian/Ubuntu: sudo apt install 7zip)"
+    SEVENZIP_WINGET = ["winget", "install", "-e", "--id", "7zip.7zip", "--accept-source-agreements",
+                       "--accept-package-agreements"]
+
+    def find_7z(self):
+        try:
+            import scm_common
+            return scm_common.find_7z()
+        except Exception:  # noqa: BLE001
+            import shutil as _sh
+            return _sh.which("7z") or _sh.which("7zz") or _sh.which("7za")
+
+    def install_7zip(self):
+        """Windows: winget install 7-Zip (the window asked first). Linux: never sudo, the window shows the command."""
+        if PLATFORM != "windows":
+            self.say("7-Zip: install it with: " + self.SEVENZIP_LINUX)
+            return False
+        try:
+            r = subprocess.run(self.SEVENZIP_WINGET, capture_output=True, text=True, timeout=900)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            self.say("7-Zip not installed (%s): run %s yourself" % (e, " ".join(self.SEVENZIP_WINGET[:5])))
+            return False
+        ok = bool(self.find_7z())
+        self.say("7-Zip %s (winget exit %s)" % ("installed" if ok else "NOT found after winget", r.returncode))
+        return ok
+
+    def fetch_connector(self):
+        """sc_lmcert connector fetch: D-BOX's own Motion Core 11.6.0 (504 MB) -> connector 1.0.0.20036 (checked),
+        backup first. Game closed; motion is stopped for it and started again afterwards."""
+        if self.sc.scan(self.sc.GAME_EXE):
+            self.say("connector download refused: close Star Citizen first")
+            return False
+        if not self.find_7z():
+            self.say("connector download needs 7-Zip: " + (self.SEVENZIP_LINUX if PLATFORM != "windows"
+                                                         else " ".join(self.SEVENZIP_WINGET[:5])))
+            return False
+        was = self.st["pipeline"] in ("running", "needs_decision", "failed")
+        if was:
+            self._cleanup_quietly("stopped for the connector download")
+        try:
+            rc, out = self.sc.run_lmcert("connector", "fetch", timeout=3600)
+        except TypeError:          # an older start module without extra arguments
+            rc, out = None, "this version of the start module cannot run connector fetch"
+        for line in (out or "").splitlines()[-15:]:
+            self.say("  " + line)
+        self.connector_check()
+        ok = rc == 0
+        self.say("connector from D-BOX's Motion Core: %s" % ("installed" if ok else "NOT installed (exit %s)" % rc))
+        if was:
+            self.start_pipeline()
+        return ok
+
     # ---- logs and helpers
     def log_sources(self):
         """[(label, path)] of the logs worth opening; a profile can add its own."""
@@ -1074,6 +1159,88 @@ class Control:
                     out.append(f)
         return out
 
+    DBOX_SERVICES = ("DboxHaptiSyncApi", "DboxMotionEngine", "DboxMotionPlayerMonitor")
+    DBOX_PMG_KEY = r"SOFTWARE\D-BOX\PMG\StarCitizen"
+
+    def _dbox_dirs(self):
+        """D-BOX's LiveMotion folders the game uses: [(label, folder)] that exist."""
+        if self.platform == "windows":
+            pd = os.environ.get("ProgramData") or os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        else:
+            pd = os.path.join(getattr(self.sc, "GAME_PREFIX", "") or "", "drive_c", "ProgramData")
+        lm = os.path.join(pd, "D-BOX", "Gaming", "LiveMotion")
+        return [(n, os.path.join(lm, n)) for n in ("LiveMotionConnector", "StarCitizen")
+                if os.path.isdir(os.path.join(lm, n))]
+
+    def _dbox_text(self):
+        """CN-12: what the connector side looks like, for dbox.txt in Collect logs: every file in D-BOX's
+        LiveMotion folders (size, time, short sha256; never a certificate's content), the connector verdict,
+        and on Windows the PMG registry key and the D-BOX services' states."""
+        import hashlib
+        lines = ["D-BOX side, %s" % time.strftime("%Y-%m-%d %H:%M:%S"), "", "connector: %s" % self._connector_summary()]
+        dirs = self._dbox_dirs()
+        if not dirs:
+            lines.append("no D-BOX LiveMotion folder found")
+        for lab, d in dirs:
+            lines += ["", "%s  (%s)" % (lab, d)]
+            try:
+                names = sorted(os.listdir(d))
+            except OSError as e:
+                lines.append("  cannot list: %s" % e)
+                continue
+            for n in names:
+                p = os.path.join(d, n)
+                if not os.path.isfile(p):
+                    lines.append("  %-40s <folder>" % n)
+                    continue
+                try:
+                    h = hashlib.sha256()
+                    with open(p, "rb") as f:
+                        for chunk in iter(lambda: f.read(1 << 20), b""):
+                            h.update(chunk)
+                    lines.append("  %-40s %10d  %s  sha256 %s" % (n, os.path.getsize(p), time.strftime(
+                        "%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(p))), h.hexdigest()[:16]))
+                except OSError as e:
+                    lines.append("  %-40s unreadable (%s)" % (n, e))
+        if self.platform == "windows":
+            lines += ["", "registry HKLM\\%s:" % self.DBOX_PMG_KEY]
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.DBOX_PMG_KEY) as k:
+                    i = 0
+                    while True:
+                        try:
+                            name, val, _t = winreg.EnumValue(k, i)
+                        except OSError:
+                            break
+                        lines.append("  %s = %r" % (name or "(default)", val))
+                        i += 1
+                    j = 0
+                    while True:
+                        try:
+                            lines.append("  [subkey] %s" % winreg.EnumKey(k, j))
+                        except OSError:
+                            break
+                        j += 1
+            except (ImportError, OSError) as e:
+                lines.append("  not present (%s)" % e)
+            lines += ["", "D-BOX services (sc.exe):"]
+            for svc in self.DBOX_SERVICES:
+                state = start = "?"
+                try:
+                    q = subprocess.run(["sc.exe", "query", svc], capture_output=True, text=True, timeout=10,
+                                       stdin=subprocess.DEVNULL)
+                    c = subprocess.run(["sc.exe", "qc", svc], capture_output=True, text=True, timeout=10,
+                                       stdin=subprocess.DEVNULL)
+                    m = re.search(r"STATE\s*:\s*\d+\s+(\w+)", q.stdout)
+                    state = m.group(1) if m else ("not installed" if q.returncode == 1060 else "unknown (rc %d)" % q.returncode)
+                    m = re.search(r"START_TYPE\s*:\s*\d+\s+(\w+)", c.stdout)
+                    start = m.group(1) if m else "?"
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    state = "not checked (%s)" % e
+                lines.append("  %-26s %-14s start %s" % (svc, state, start))
+        return "\n".join(lines) + "\n"
+
     def log_files_to_collect(self):
         """-> [(subfolder, path)] of every log worth sending with a bug report (existing files only)."""
         sc = self.sc
@@ -1108,6 +1275,13 @@ class Control:
             ch = os.path.basename(folder)
             for n in ("LiveMotionConnector.log", "Game.log"):
                 add("game/" + ch, os.path.join(folder, n))
+        for lab, d in self._dbox_dirs():           # CN-12: the connector's own logs in D-BOX's folders
+            try:
+                for n in sorted(os.listdir(d)):
+                    if n.lower().endswith(".log"):
+                        add("dbox/" + lab, os.path.join(d, n))
+            except OSError:
+                pass
         if self.profile is not None and hasattr(self.profile, "log_sources"):
             try:
                 for _lab, path in self.profile.log_sources():
@@ -1140,6 +1314,13 @@ class Control:
                 pass
         return "unknown"
 
+    def _connector_summary(self):
+        c = self.st.get("connector") if isinstance(self.st, dict) else None
+        if not c:
+            rc, text = self.connector_check()
+            return text if rc is not None else "not checked"
+        return c.get("text", "not checked")
+
     def _summary_text(self, copied, skipped):
         s = self.snapshot()
         owner = None
@@ -1157,6 +1338,7 @@ class Control:
                  "held by:   %s" % (self.owner_text(owner) if owner else "nobody"),
                  "bridge:    %s (%s)" % (s["bridge"]["light"], s["bridge"]["text"]),
                  "certs:     %s; TLS self-test %s" % (s["cert"]["text"], s["cert"].get("selftest")),
+                 "connector: %s" % self._connector_summary(),
                  "simhub:    %s (%s)" % (s["simhub"]["light"], s["simhub"]["text"]),
                  "game:      %s (%s)" % (s["game"]["light"], s["game"]["text"]),
                  "add-ons:   %s" % (", ".join("%s %s" % (n, "running" if a else "stopped") for n, a in s["addons"]) or "none"),
@@ -1175,7 +1357,10 @@ class Control:
         "errors/       the project's error and crash logs (newest 20)\n"
         "verify/       the newest verifier reports\n"
         "simhub/       SimHub's own log (SimHub.txt)\n"
-        "game/         the game's LiveMotionConnector.log and Game.log (per game channel), sc-launch.log (Linux)\n\n"
+        "game/         the game's LiveMotionConnector.log and Game.log (per game channel), sc-launch.log (Linux)\n"
+        "dbox/         the D-BOX connector's own logs (LiveMotion folders)\n"
+        "dbox.txt      D-BOX's LiveMotion files (size, date, short sha256), the connector version, and on Windows\n"
+        "              the D-BOX registry key and service states\n\n"
         "Before you share: these files can contain your user name (in folder paths), your Star Citizen handle\n"
         "(Game.log) and your PC's name. Certificates and keys are never collected. Logs bigger than 10 MB are\n"
         "copied from their end.\n")
@@ -1222,6 +1407,11 @@ class Control:
             f.write(self.README_TEXT)
         with open(os.path.join(folder, "summary.txt"), "w", encoding="utf-8") as f:
             f.write(self._summary_text(copied, skipped))
+        try:
+            with open(os.path.join(folder, "dbox.txt"), "w", encoding="utf-8") as f:
+                f.write(self._dbox_text())
+        except Exception as e:  # noqa: BLE001  never costs the rest of the collection
+            skipped.append(("dbox.txt", str(e)))
         try:
             zpath = shutil.make_archive(folder, "zip", root_dir=dest, base_dir=os.path.basename(folder))
         except (OSError, ValueError) as e:

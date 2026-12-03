@@ -101,6 +101,11 @@ def main(argv):
     if os.path.isdir(C.game_dir(DRIVE)):
         ok, det = C.connector_config_check(C.game_dir(DRIVE))
         R.add("PASS" if ok else "WARN", "dbox", "connector config", det)
+        rc, out = cert("lmcert", "connector")
+        if rc in (0, 9, 10):
+            R.add({0: "PASS", 9: "WARN"}.get(rc, "FAIL"), "dbox", "connector version", last(out),
+                  "py -3 sc_cert_win.py lmcert connector; with a working copy saved on this PC: lmcert repair "
+                  "(elevated, game closed); else lmcert connector install FILE (dbxLive64.dll 2.0.0.20040)")
     pipe = winproc.scan(*PIPELINE)
     held = winproc.listening("tcp", C.PORT_CAPTURE_TCP)
     who = winproc.owner("tcp", C.PORT_CAPTURE_TCP) if held else ""

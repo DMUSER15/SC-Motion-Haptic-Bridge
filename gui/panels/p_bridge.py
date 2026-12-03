@@ -40,6 +40,10 @@ class Panel(Base):
         self.b_repair = self.button("Repair…", self.repair,
                                     "Puts your working LiveMotion certificate / connector copies back (backups first), "
                                     "checks them, and starts the bridge again. The game must be closed.")
+        self.b_fetch = self.button("Get connector from D-BOX…", self.fetch,
+                                   "No working D-BOX connector on this PC: download D-BOX's own Motion Core 11.6.0 "
+                                   "(504 MB, d-box.com) and take its connector 1.0.0.20036 out (needs 7-Zip).")
+        self.b_fetch.hide()
         self.b_cont = self.button("Continue anyway", self.cont)
         self.b_cont.hide()
         self.b_keep = self.button("Keep capture server", self.keep,
@@ -79,6 +83,40 @@ class Panel(Base):
                                           "Repair now?") != QtWidgets.QMessageBox.Yes:
             return
         self.control.run_task("repair", self.control.repair)
+
+    def fetch(self):
+        snap = self.control.snapshot()
+        if snap["game"]["game"]:
+            QtWidgets.QMessageBox.information(self, "D-BOX connector", "Close Star Citizen first.")
+            return
+        if not self.control.find_7z():
+            if self.control_platform() == "windows":
+                if QtWidgets.QMessageBox.question(
+                        self, "7-Zip needed", "The connector sits inside D-BOX's installer; 7-Zip takes it out.\n\n"
+                        "Install 7-Zip now with winget (Windows' package manager)?") != QtWidgets.QMessageBox.Yes:
+                    return
+                self.control.run_task("7zip", self.control.install_7zip)
+            else:
+                QtWidgets.QMessageBox.information(
+                    self, "7-Zip needed", "The connector sits inside D-BOX's installer; 7-Zip takes it out. Install it in "
+                    "a terminal, then press this button again:\n\n" + self.control.SEVENZIP_LINUX)
+            return
+        if QtWidgets.QMessageBox.question(
+                self, "Get the D-BOX connector from D-BOX",
+                "The game's D-BOX connector on this PC does not work with the bridge.\n\nThis downloads D-BOX's own "
+                "Motion Core 11.6.0 (504 MB) from d-box.com, checks that it is exactly the file the bridge was tested "
+                "with, takes its connector (1.0.0.20036) out with 7-Zip and puts it in place (the current one is backed "
+                "up first). Nothing of D-BOX's is installed. Motion is stopped meanwhile and started again.\n\n"
+                "Download now?") != QtWidgets.QMessageBox.Yes:
+            return
+        self.control.run_task("connector-fetch", self.control.fetch_connector)
+
+    def control_platform(self):
+        try:
+            import scm_control
+            return scm_control.PLATFORM
+        except Exception:  # noqa: BLE001
+            return "linux"
 
     def _decision(self):
         snap = self.control.snapshot()
@@ -143,6 +181,9 @@ class Panel(Base):
         self.b_start.setEnabled(not busy)
         self.b_stop.setEnabled(not busy and (running or b["alive"]))
         self.b_repair.setEnabled(not busy and not snap["game"]["game"])
+        con = snap.get("connector") or {}
+        self.b_fetch.setVisible(con.get("check") == 10)
+        self.b_fetch.setEnabled(not busy and not snap["game"]["game"])
         self.b_cont.setEnabled(not busy)
         self.b_keep.setEnabled(not busy)
         rep = snap.get("repair")

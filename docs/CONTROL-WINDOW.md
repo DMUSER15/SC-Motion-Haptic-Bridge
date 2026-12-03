@@ -130,6 +130,13 @@ that stops, a failed step, a crash of the window.
 back, backups of the current ones first), checks again, and starts the bridge again if it was
 running. The game must be closed.
 
+**Get connector from D-BOX…** (0.3.1, shown only when the connector check says FAIL and no working copy
+fixed it): downloads D-BOX's own Motion Core 11.6.0 (504 MB, d-box.com), checks it is exactly the file the
+bridge was tested with, takes its connector 1.0.0.20036 out with 7-Zip and puts it in place (backup first);
+nothing of D-BOX's is installed. Without 7-Zip it asks to install it (Windows: winget) or shows the command
+(Linux: `sudo pacman -S --needed 7zip`). On Windows writing the connector folder may need the window to run
+as administrator (the log says so).
+
 **Updates**: the motion bridge from its public releases (release folder or public git clone,
 the same files, checks and backups as the launcher) or, for any other git checkout, from its own
 remote; the THANOS connection tool (Linux, if installed) from its remote; the MFD add-on (if

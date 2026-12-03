@@ -41,6 +41,9 @@ Open **PowerShell** (not as administrator) and run:
 winget install -e --id Python.Python.3.13
 winget install -e --id ShiningLight.OpenSSL.Light
 ```
+Only if your PC has no working D-BOX connector (HaptiSync's 3.x does not work with the bridge; the installer's step 7
+and the control window say so): also `winget install -e --id 7zip.7zip`. 7-Zip takes the connector out of D-BOX's
+own Motion Core 11.6.0 download (`connector fetch`, below); nothing else needs it.
 
 Close PowerShell and open a **new** one, so the new programs are on PATH. Check:
 
@@ -64,6 +67,8 @@ Pick a folder you will **keep**: the launcher updates this folder when a new rel
 1. Open the repository's **Releases** page on GitHub and download the newest release's **Source code (zip)**.
 2. Unpack it to `%USERPROFILE%\SC-Motion-Haptic-Bridge` (for example `C:\Users\<you>\SC-Motion-Haptic-Bridge`). Inside it you should see `README.md`, `release.json`, `setup`, `scripts`.
 
+> **Not the green "Code" button.** On the repository's front page it downloads the `main` branch, which is not always the release you meant (testers were once sent a different line this way). Take the zip from **Releases**, or the link you were given for a testing branch. Check which version you have before installing: `findstr version release.json` in the unpacked folder.
+
 **Or with git:**
 
 ```powershell
@@ -82,6 +87,16 @@ Star Citizen sends motion telemetry only through D-BOX's LiveMotion connector. Y
 
 1. Download **D-BOX HaptiSync Center** from [d-box.com/en/software-downloads](https://www.d-box.com/en/software-downloads) and install it normally.
 2. It must create `C:\ProgramData\D-BOX\Gaming\LiveMotion\LiveMotionConnector\`.
+
+> **NOTE: connector version (no motion although everything PASSes).** The game loads D-BOX's connector from `C:\ProgramData\D-BOX\Gaming\LiveMotion\StarCitizen\dbxLive64.dll`. Version **2.0.0.20040** works with this bridge. On one Windows PC an old D-BOX game pack for Star Citizen had left version **1.1** there, and the game never connected (no motion, no shaker effects, no `LiveMotionConnector.log`); HaptiSync's own **3.0** copy (3.0.0.20045, what a new HaptiSync install puts there) does not connect either: it failed on that PC and on a Linux rig where 2.0.0.20040 works (only the DLL swapped, 2026-12-02), so the tools report it as FAIL. **Connector 1.0.0.20036** (inside D-BOX's still-public Motion Core 11.6.0) works with the bridge (capture server 2026-12-03 or newer): `py -3 $env:USERPROFILE\sc-motion\sc_cert_win.py lmcert connector fetch` (or the control window's **Get connector from D-BOX…**) downloads it from d-box.com (504 MB), checks its checksum, takes the connector out with 7-Zip and puts it in place. We never host D-BOX's files. The verifier's `connector version` line, the installer (step 7) and the control window's start-up steps name the version. To fix it (game closed, administrator PowerShell):
+>
+> ```powershell
+> py -3 $env:USERPROFILE\sc-motion\sc_cert_win.py lmcert connector                                  # read-only: which version
+> py -3 $env:USERPROFILE\sc-motion\sc_cert_win.py lmcert repair                                     # uses a 2.x copy already on this PC
+> py -3 $env:USERPROFILE\sc-motion\sc_cert_win.py lmcert connector install "C:\path\to\dbxLive64.dll"   # a 2.x file you were given
+> ```
+>
+> Both keep a backup of the old file in `%USERPROFILE%\sc_certswap_backup`, and keep the working one in `%LOCALAPPDATA%\sc-motion\connector-good`, so a later `repair` can put it back if a D-BOX update replaces it. They also add the connector's log settings, so it writes `LiveMotionConnector.log` next to the game (Collect logs picks it up). Do not uninstall HaptiSync for this: that can remove the whole `LiveMotion` folder.
 
 > **NOTE: Port 61666.** The capture server must own `127.0.0.1:61666`. If the capture server reports an error or says the port is in use, open `services.msc` and look for the **D-BOX Motion Engine** service. If it is running, it is holding the port: set its startup type to **Manual**, click **Stop**, then run the installer or the launcher again. This pipeline does not need that service. The installer (step 3) and the verifier name the program that holds the port.
 
@@ -189,6 +204,10 @@ The terminal launcher opens its own PowerShell window. Do not start it from anot
 4. **rig pause**: bring up your platform in its start order, check SimHub shows the controller connected, then press Enter in that window;
 5. the RSI Launcher opens; start the game from it;
 6. thirty seconds after the game exits, the pipeline stops. The RSI Launcher and SimHub stay open.
+
+**Star Citizen already running when you start or stop?** The game connects to the capture server only once per game session. So with the game running, the launcher asks `[k]eep / [r]estart / [q]uit` (the control window asks the same with buttons): **keep** (the default) leaves the running capture server alone and starts only what is missing; **restart** gives a fresh capture server, but the game will not send motion again until you restart the game.
+
+**Bug report:** the control window's Logs card → **Collect logs** puts every log into one folder and a zip (no certificates or keys). Attach the zip to a GitHub issue instead of pasting single files.
 
 > **NOTE: If the plugin or pipeline crashes** and leaves processes running, clear them with: `py -3 $env:USERPROFILE\sc-motion\sc_start_win.py stop`
 

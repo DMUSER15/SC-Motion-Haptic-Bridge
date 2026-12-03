@@ -30,6 +30,7 @@ Together they cover the whole chain except SimHub's own motion output to the rig
 | dbox | HaptiSync connector installed | `LiveMotionConnector` exists | install D-BOX HaptiSync Center (§3) |
 | dbox | StarCitizen connector folder | the folder the game loads from is complete | installer step 4 |
 | dbox | connector config | 127.0.0.1, 61666, LiveMotionComm | compare with the LiveMotionConnector copy |
+| dbox | connector version | the `dbxLive64.dll` the game loads (`LiveMotion\StarCitizen`) is 2.x (2.0.0.20040 works) or **1.0.0.20036** (D-BOX Motion Core 11.6.0's; works with the capture server since 2026-12-03). FAIL for other 1.x (an old D-BOX game pack: the game never connects); FAIL for 3.x (HaptiSync 3.0.0.20045: never connected on Windows nor Linux, 2026-12-02); WARN when the version cannot be read (did not connect on a Windows PC, not proven bad) | `sc_lmcert.py repair` (uses a working copy on this PC), `sc_lmcert.py connector fetch` (D-BOX's Motion Core 11.6.0 download, needs 7-Zip) or `sc_lmcert.py connector install FILE` |
 | dbox | livemotion.crt copies (INFO) | normally: all D-BOX original except the game's copy = `lm.crt` | `sc_lmcert.py status` |
 | dbox | connector log (game side) | the D-BOX connector's own log has no TLS or connection errors | see `--last-session` |
 | cert | livemotion.crt.orig | backup of D-BOX's original exists (INFO, not FAIL, when the PC has no D-BOX original at all: newer HaptiSync) | installer step 3 (Linux) / 4 (Windows) |

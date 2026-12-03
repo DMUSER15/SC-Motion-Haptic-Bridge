@@ -8,6 +8,7 @@ tee -> bridge -> SimHub, and the SC Haptics plugin copy) can be tested without t
   python3 tools/sc_fake_game.py --motion             known motion pattern (MOVES THE RIG)
   python3 tools/sc_fake_game.py --replay FILE.ndjson [--speed 2] --motion
                                                      replay an lmrec / Collect-logs capture
+  python3 tools/sc_fake_game.py --unary              call like connector 1.0.0.20036 (safe)
 
 What it checks, in the game's order (each stage PASS / FAIL with the likely cause):
   1 config     D-BOX's LiveMotionConnector.config (address, port, certificate name), read
@@ -20,6 +21,8 @@ What it checks, in the game's order (each stage PASS / FAIL with the likely caus
   5 ident      GetIdentification (the server answers like D-BOX's Motion Engine).
   6 stream     LiveMotionStream: initialize, open, register every event, start, then posts and
                heartbeats; every request must be answered.
+     (--unary) unary: the same requests as one call each (Initialize, Open, RegisterEvent, Start,
+               PostEvent, Stop), as D-BOX connector 1.0.0.20036 (Motion Core 11.6.0) calls.
 
 RIG SAFETY. The default (no --motion) never reports a pilot seat: the bridge's seat gate keeps
 every motion output at 0, so the platform does not move; shakers stay silent too. --motion and
@@ -322,12 +325,15 @@ def run(args):
             sent["requests"] += 1
             sent["posts"] += 1
             yield make("post_event", post)
-            if sent["posts"] % 100 == 0:
+            if sent["posts"] % 100 == 0 and not args.unary:     # connector 1.0.0.20036 sends no heartbeat
                 sent["requests"] += 1
                 yield make("heartbeat", lambda p: setattr(p, "client_timestamp", int(time.time() * 1000)))
-        for k in ("stop", "close"):
+        for k in (("stop",) if args.unary else ("stop", "close")):
             sent["requests"] += 1
             yield make(k)
+
+    if args.unary:
+        return run_unary(ch, pkg, gen, sent, registered, args)
 
     call = ch.stream_stream("/%s.LiveMotion/LiveMotionStream" % pkg, request_serializer=ser,
                             response_deserializer=M("LiveMotionResponse").FromString)
@@ -352,6 +358,40 @@ def run(args):
     return 0 if ok else 1
 
 
+# connector 1.0.0.20036 (D-BOX Motion Core 11.6.0): one unary call per request; the body is the request's
+# *Param message (the LiveMotionRequest oneof field), the answer an empty message
+UNARY_METHOD = {"initialize": "Initialize", "open": "Open", "register_event": "RegisterEvent", "start": "Start",
+                "post_event": "PostEvent", "stop": "Stop"}
+
+
+def run_unary(ch, pkg, gen, sent, registered, args):
+    import grpc
+    calls = {}
+    answered = 0
+    t0 = time.time()
+    try:
+        for q in gen():
+            kind = q.WhichOneof(q.DESCRIPTOR.oneofs[0].name)      # the *Param field (oneof request_type)
+            if kind not in calls:
+                calls[kind] = ch.unary_unary("/%s.LiveMotion/%s" % (pkg, UNARY_METHOD[kind]),
+                                             request_serializer=lambda m: m.SerializeToString(),
+                                             response_deserializer=lambda b: b)
+            calls[kind](getattr(q, kind), timeout=10)
+            answered += 1
+    except grpc.RpcError as e:
+        stage(6, "unary", False, "%s %s after %d answers" % (e.code(), e.details(), answered),
+              "the capture server does not serve connector 1.0.0.20036's unary calls (needs the capture server "
+              "from 0.3.0 / 66fb2f6 or later), or it stopped")
+        return 1
+    finally:
+        ch.close()
+    ok = answered == sent["requests"] and sent["posts"] > 0
+    stage(6, "unary", ok, "%d posts of %d events in %.1f s; %d of %d unary calls answered (connector 1.0.0.20036 "
+          "style)" % (sent["posts"], len(registered), time.time() - t0, answered, sent["requests"]),
+          "the capture server did not answer every call")
+    return 0 if ok else 1
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="sc_fake_game.py", description="Stand-in for the game's motion connector.")
     ap.add_argument("--drive-c")
@@ -363,6 +403,8 @@ def main(argv):
     ap.add_argument("--replay", help="an lmrec .ndjson capture (needs --motion)")
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--json", action="store_true", help="print the stage results as JSON at the end")
+    ap.add_argument("--unary", action="store_true",
+                    help="call like connector 1.0.0.20036 (one unary call per request) instead of 2.0's stream")
     a = ap.parse_args(argv)
     if a.replay and not a.motion:
         print("--replay can move the rig: add --motion to confirm (motion cabinet OFF, nobody in the rig)")

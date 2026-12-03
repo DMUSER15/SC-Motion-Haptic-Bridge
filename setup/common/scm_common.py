@@ -281,6 +281,34 @@ def find_openssl():
     return None
 
 
+def find_7z():
+    """7-Zip's command-line program (needed by sc_lmcert connector fetch to take the D-BOX connector out of
+    D-BOX's own Motion Core installer) -> path or None. Same search as sc_lmcert.find_7z."""
+    for n in ("7z", "7zz", "7za"):
+        p = shutil.which(n)
+        if p:
+            return p
+    if os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), r"C:\Program Files"):
+            p = os.path.join(base or "", "7-Zip", "7z.exe")
+            if base and os.path.isfile(p):
+                return p
+    return None
+
+
+SEVENZIP_INSTALL = {"linux": "sudo pacman -S --needed 7zip (Debian/Ubuntu: sudo apt install 7zip)",
+                    "windows": "winget install -e --id 7zip.7zip"}
+
+
+def sevenzip_note():
+    """'' when 7-Zip is there; else the install line. 7-Zip is needed ONLY to take the connector 1.0.0.20036
+    out of D-BOX's Motion Core download (sc_lmcert connector fetch), so it is no installer dependency."""
+    if find_7z():
+        return ""
+    return "7-Zip is needed for connector fetch, install it first: " + SEVENZIP_INSTALL[
+        "windows" if os.name == "nt" else "linux"]
+
+
 def ossl(openssl, *args, timeout=120):
     r = subprocess.run([openssl] + list(args), capture_output=True, text=True, timeout=timeout)
     return r.returncode, r.stdout, r.stderr
