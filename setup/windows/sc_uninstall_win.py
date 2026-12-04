@@ -238,6 +238,11 @@ def shortcut_paths():
         out += [WS.lnk_path()] + [os.path.join(WS.start_menu(), t + ".lnk") for t in WS.OLD_TITLES]
     except Exception:  # noqa: BLE001  an older runtime copy: the names of 0.2.x / 0.3.0
         out += [os.path.join(START_MENU, NAME + ".lnk"), os.path.join(START_MENU, "Star Citizen Motion - Control window.lnk")]
+    # the same entries in the all-users Start menu (an elevated or older install may have put one there;
+    # VM 2026-12-03: "Start StarCitizen - Motion Enabled" was still listed after Uninstall)
+    common = os.path.join(os.environ.get("ProgramData") or r"C:\ProgramData", "Microsoft", "Windows", "Start Menu",
+                          "Programs")
+    out += [os.path.join(common, os.path.basename(p)) for p in list(out)]
     seen = []
     for p in out:
         if p not in seen:

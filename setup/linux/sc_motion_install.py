@@ -5,6 +5,9 @@ Arch / CachyOS, from this repository.
   python3 setup/linux/sc_motion_install.py plan  [--game-prefix PATH] [--motion-hw HW]   read-only
   python3 setup/linux/sc_motion_install.py apply [--game-prefix PATH] [--select] [--motion-hw HW]
   python3 setup/linux/sc_motion_install.py motion-hw none|thanos|other   save that choice only
+  python3 setup/linux/sc_motion_install.py connector-fetch [--game-prefix PATH]
+        sc_lmcert.py connector fetch for the chosen prefix (D-BOX's own Motion Core 11.6.0 -> connector
+        1.0.0.20036; needs 7-Zip; game closed). The setup program's Verify page uses it
 
 In a terminal, apply shows a numbered menu when several Star Citizen prefixes are found and none
 is chosen yet; the likely one (named by LUG-Helper's config, with the D-BOX connector) is
@@ -525,6 +528,18 @@ def save_motion_hw(hw):
     return 0
 
 
+def connector_fetch(c):
+    """sc_lmcert.py connector fetch with the prefix's environment; output streams through (long download)."""
+    if not c.game:
+        print("connector fetch: no Star Citizen prefix chosen (%s)" % (c.problem or "run plan first"))
+        return 2
+    p = os.path.join(H, "sc_lmcert.py")
+    if not os.path.exists(p):
+        p = os.path.join(REPO, "scripts", "sc_lmcert.py")
+    sys.stdout.flush()
+    return subprocess.call([sys.executable, p, "connector", "fetch"], env=c.env)
+
+
 def main(argv):
     if len(argv) > 1 and argv[1] == "addon":      # optional add-ons (setup/common/scm_addons.py)
         import scm_addons
@@ -536,6 +551,11 @@ def main(argv):
     ap.add_argument("--motion-hw", dest="motion_hw")
     ap.add_argument("value", nargs="?")
     a, extra = ap.parse_known_args(argv[1:])
+    if a.cmd == "connector-fetch":
+        if extra or a.value or a.select or a.motion_hw:
+            print(__doc__)
+            return 1
+        return connector_fetch(Ctx(a.game_prefix))
     if a.cmd == "motion-hw":
         if not MH.valid(a.value) or extra or a.select or a.motion_hw or a.game_prefix:
             print(__doc__)

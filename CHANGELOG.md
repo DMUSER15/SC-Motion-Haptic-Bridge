@@ -4,6 +4,12 @@
 
 0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. The motion values do not change; the bridge (4.3.3 / 4.3.4) only finds the ship name in more cases. The version has no "-alpha" any more.
 
+### Setup program: Get connector from D-BOX on the Verify page (installer.6)
+- With a connector that does not work with the bridge (for example HaptiSync's 3.x), the Verify page showed a red row and Next stayed off, with no way to fix it there: the **Get connector from D-BOX…** button only existed in Motion Bridge Control, which you reach after the setup. The row is now amber ("needs you") with **Install 7-Zip** (when missing) and **Get connector from D-BOX…**; the page checks again afterwards. Linux: new `sc_motion_install.py connector-fetch` (runs `sc_lmcert.py connector fetch` for the chosen prefix).
+- The verifiers' fix text for the connector names `connector fetch` and the button.
+- `connector fetch` downloads again when d-box.com refuses Python's downloader (HTTP 403, seen on a fresh Windows): it then uses PowerShell (Windows) or curl.
+- Installing an add-on (for example the MFD from Motion Bridge Control) now also installs the Python modules it **requires** when they are missing (Windows: `pip install --user`, after the same confirmation; Linux: prints the package line). Before, the MFD installed but crashed at every start with "No module named PIL".
+
 ### A working D-BOX connector for new users (installer.5)
 - HaptiSync's 3.x connector does not connect to the bridge (tested on Windows and on a Linux rig), so the tools now report 3.x as **FAIL**; `repair` keeps it as it is and says how to get a working version.
 - **Connector 1.0.0.20036** works with the bridge: the capture server now also answers this connector's call style. It is inside D-BOX's own still-public **Motion Core 11.6.0** download. New: `sc_lmcert.py connector fetch` (Windows: `sc_cert_win.py lmcert connector fetch`) and the button **Get connector from D-BOX…** in Motion Bridge Control (shown only when the connector check fails) download it from d-box.com, check its checksum, take the connector out with **7-Zip** and put it in place with a backup. We never host D-BOX's files. 7-Zip is needed only for this, not for the install.

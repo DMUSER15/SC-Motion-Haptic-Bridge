@@ -104,8 +104,9 @@ def main(argv):
         rc, out = cert("lmcert", "connector")
         if rc in (0, 9, 10):
             R.add({0: "PASS", 9: "WARN"}.get(rc, "FAIL"), "dbox", "connector version", last(out),
-                  "py -3 sc_cert_win.py lmcert connector; with a working copy saved on this PC: lmcert repair "
-                  "(elevated, game closed); else lmcert connector install FILE (dbxLive64.dll 2.0.0.20040)")
+                  "py -3 sc_cert_win.py lmcert connector fetch (D-BOX's Motion Core 11.6.0 -> connector 1.0.0.20036; "
+                  "7-Zip; elevated, game closed), or Motion Bridge Control's Get connector from D-BOX…; with a working "
+                  "copy saved on this PC: lmcert repair")
     pipe = winproc.scan(*PIPELINE)
     held = winproc.listening("tcp", C.PORT_CAPTURE_TCP)
     who = winproc.owner("tcp", C.PORT_CAPTURE_TCP) if held else ""

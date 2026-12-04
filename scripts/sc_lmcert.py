@@ -94,7 +94,7 @@ import json, os, re, shutil, socket, ssl, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sc_certswap as cs  # noqa: E402  (unchanged companion)
 
-VERSION = "1.7"
+VERSION = "1.8"
 HOME = os.environ.get("SC_LMCERT_HOME", os.path.expanduser("~"))
 CRT = os.path.join(HOME, "lm.crt")
 KEY = os.path.join(HOME, "lm.key")
@@ -632,11 +632,15 @@ def cache_dir():
 
 
 def download(url, dst, say=print):
-    """url -> dst (via dst.part). Windows: PowerShell when Python cannot verify the certificate (fresh PCs)."""
+    """url -> dst (via dst.part). Python first (with a User-Agent naming this tool); when Python cannot check
+    the certificate (fresh Windows) or the server refuses it (HTTP 403, seen from d-box.com's file host in the
+    VM 2026-12-03), the system's own downloader: PowerShell on Windows, curl elsewhere."""
+    import urllib.error
     import urllib.request
     part = dst + ".part"
     try:
-        with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
+        req = urllib.request.Request(url, headers={"User-Agent": "sc_lmcert/%s (SC Motion Bridge connector fetch)" % VERSION})
+        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             got, step = 0, 0
             while True:
@@ -649,14 +653,27 @@ def download(url, dst, say=print):
                     step = got * 10 // total
                     say("  download %d %% (%d of %d MB)" % (step * 10, got >> 20, total >> 20))
     except (ssl.SSLError, OSError) as e:
-        if os.name != "nt" or not ("CERTIFICATE" in str(e).upper() or isinstance(e, ssl.SSLError)):
+        refused = isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 429)
+        cert = "CERTIFICATE" in str(e).upper() or isinstance(e, ssl.SSLError)
+        if not (refused or cert):
             raise
-        say("  Python could not check d-box.com's certificate (%s); downloading with PowerShell" % e)
-        r = subprocess.run(["powershell", "-NoProfile", "-Command",
-                            "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '%s' "
-                            "-OutFile '%s'" % (url, part)], capture_output=True, text=True)
-        if r.returncode:
-            raise OSError("PowerShell download failed: %s" % (r.stderr or r.stdout).strip()[-300:])
+        why = "the server refused Python's download (%s)" % e if refused else \
+            "Python could not check the certificate (%s)" % e
+        if os.name == "nt":
+            say("  %s; downloading with PowerShell (takes a few minutes, no progress shown)" % why)
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '%s' "
+                                "-OutFile '%s'" % (url, part)], capture_output=True, text=True)
+            if r.returncode:
+                raise OSError("PowerShell download failed too: %s" % (r.stderr or r.stdout).strip()[-300:])
+        else:
+            curl = shutil.which("curl")
+            if not curl:
+                raise
+            say("  %s; downloading with curl" % why)
+            r = subprocess.run([curl, "-fL", "--retry", "2", "-o", part, url])
+            if r.returncode:
+                raise OSError("curl download failed too (exit %d)" % r.returncode)
     os.replace(part, dst)
 
 

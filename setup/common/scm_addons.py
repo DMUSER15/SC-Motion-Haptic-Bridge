@@ -497,6 +497,73 @@ def _stage_source(source, stage, say):
     return download(entry, stage, say)
 
 
+# import name -> pip package, for an add-on's required Python modules (addon.json python_modules.required)
+PIP_NAMES = {"PIL": "Pillow", "StreamDeck": "streamdeck", "evdev": "evdev", "PySide6": "PySide6", "yaml": "PyYAML",
+             "grpc": "grpcio", "google.protobuf": "protobuf", "serial": "pyserial", "numpy": "numpy"}
+
+
+def missing_modules(names):
+    """Required import names the Python that runs add-ons (this one) cannot find."""
+    import importlib.util
+    out = []
+    for m in names or []:
+        if not isinstance(m, str) or not re.fullmatch(r"[A-Za-z_][\w.]{0,60}", m):
+            continue
+        try:
+            found = importlib.util.find_spec(m) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            out.append(m)
+    return out
+
+
+def pip_python():
+    """python.exe next to pythonw.exe (Windows windowless runs) so pip's output can be read."""
+    exe = sys.executable
+    if os.name == "nt" and os.path.basename(exe).lower() == "pythonw.exe":
+        alt = os.path.join(os.path.dirname(exe), "python.exe")
+        if os.path.isfile(alt):
+            return alt
+    return exe
+
+
+def install_required_modules(meta, args, say=print):
+    """After an add-on install: its REQUIRED Python modules that are missing. Windows: pip --user (asked, or
+    --yes). Linux: the system Python is managed by the distribution, so only the package line is printed.
+    -> True when nothing required is missing afterwards. Found in the VM 2026-12-03: MFD 0.4.10 installed
+    but every start crashed with 'No module named PIL'."""
+    mods = meta.get("python_modules") if isinstance(meta.get("python_modules"), dict) else {}
+    missing = missing_modules(mods.get("required"))
+    if not missing:
+        return True
+    pkgs = [PIP_NAMES.get(m, m) for m in missing]
+    say("  required Python module(s) missing for this add-on: %s (pip: %s)" % (", ".join(missing), " ".join(pkgs)))
+    if os.name != "nt":
+        say("  install them with your package manager (Arch/CachyOS: sudo pacman -S --needed %s), then restart "
+            "the add-on" % " ".join("python-" + p.lower() for p in pkgs))
+        return False
+    cmd = [pip_python(), "-m", "pip", "install", "--user", "--disable-pip-version-check"] + pkgs
+    if not _confirm(args, "  Install them now (%s)? [y]es / [n]o: " % " ".join(cmd[1:])):
+        say("  not installed: run %s yourself, then restart the add-on" % " ".join(cmd))
+        return False
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        out = (r.stdout + r.stderr).strip().splitlines()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        r, out = None, [str(e)]
+    for line in out[-4:]:
+        say("    " + line)
+    import importlib
+    importlib.invalidate_caches()
+    still = missing_modules(missing)
+    if r is None or r.returncode or still:
+        say("  pip did not install everything (still missing: %s): run %s yourself" % (", ".join(still) or "?", " ".join(cmd)))
+        return False
+    say("  installed: %s" % " ".join(pkgs))
+    return True
+
+
 def cmd_install(source, args, say=print, want_name=None):
     base = addons_dir()
     os.makedirs(base, exist_ok=True)
@@ -517,7 +584,7 @@ def cmd_install(source, args, say=print, want_name=None):
             say("  telemetry tap port(s): %s" % ", ".join(map(str, meta["_taps"])))
         mods = meta.get("python_modules") if isinstance(meta.get("python_modules"), dict) else {}
         if mods.get("required") or mods.get("optional"):
-            say("  Python modules it uses: required %s; optional %s (not installed by this tool)" % (
+            say("  Python modules it uses: required %s (installed when missing, Windows); optional %s (not installed)" % (
                 ", ".join(map(str, mods.get("required") or [])) or "none", ", ".join(map(str, mods.get("optional") or [])) or "none"))
         if old:
             say("  installed now: %s -> this replaces it (kept for 'rollback')" % old if old != version else
@@ -579,7 +646,9 @@ def cmd_install(source, args, say=print, want_name=None):
             p = os.path.join(base, name, n)
             if os.path.isdir(p) and n not in keep:
                 _rmtree(p)
-        say("RESULT addon install: %s %s installed in %s%s" % (name, version, final, ("; " + result) if result else ""))
+        mods_ok = install_required_modules(meta, args, say)
+        say("RESULT addon install: %s %s installed in %s%s%s" % (name, version, final, ("; " + result) if result else "",
+                                                               "" if mods_ok else "; REQUIRED PYTHON MODULES MISSING (see above)"))
         return 0
     except Refused as e:
         say("REFUSED: %s" % e)

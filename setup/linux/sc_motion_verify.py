@@ -169,8 +169,9 @@ def sec_dbox(R, gp):
         rc, out = tool("sc_lmcert.py", "connector", env=L.full_env(gp, L.simhub_dir()))
         if rc in (0, 9, 10):
             R.add({0: "PASS", 9: "WARN"}.get(rc, "FAIL"), "dbox", "connector version", last(out),
-                  "python3 ~/sc_lmcert.py connector; a working copy saved on this PC: python3 ~/sc_lmcert.py repair "
-                  "(game closed); else python3 ~/sc_lmcert.py connector install FILE (dbxLive64.dll 2.0.0.20040)")
+                  "python3 ~/sc_lmcert.py connector fetch (D-BOX's Motion Core 11.6.0 -> connector 1.0.0.20036; 7-Zip; "
+                  "game closed), or Motion Bridge Control's Get connector from D-BOX…; a working copy saved on this "
+                  "PC: python3 ~/sc_lmcert.py repair")
     gcopy = os.path.join(C.game_dir(dc), "livemotion.crt")
     copies = C.dbox_cert_copies(dc)
     csha = C.sha256(CRT) if os.path.isfile(CRT) else None

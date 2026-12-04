@@ -674,6 +674,53 @@ def verifier_argv(python, root):
     return list(python) + [os.path.join(root, "setup", "linux", "sc_motion_verify.py")]
 
 
+def find_7z():
+    """7-Zip's command-line program or None (same search as scm_common.find_7z / sc_lmcert.find_7z)."""
+    for n in ("7z", "7zz", "7za"):
+        p = shutil.which(n)
+        if p:
+            return p
+    if IS_WIN:
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), r"C:\Program Files"):
+            p = os.path.join(base or "", "7-Zip", "7z.exe")
+            if base and os.path.isfile(p):
+                return p
+    return None
+
+
+def connector_fetch_argv(python, root):
+    """sc_lmcert connector fetch for this install: Windows through the installed sc_cert_win.py (it sits
+    next to sc_lmcert.py, step 6), Linux through the installer (it knows the chosen prefix)."""
+    if IS_WIN:
+        return list(python) + [os.path.join(install_dir(), "sc_cert_win.py"), "lmcert", "connector", "fetch"]
+    return list(python) + [os.path.join(root, "setup", "linux", "sc_motion_install.py"), "connector-fetch"]
+
+
+def is_connector_fail(check):
+    """The verifier's "connector version" row says the game's D-BOX connector does not work with the bridge."""
+    return check.get("area") == "dbox" and check.get("check") == "connector version" and check.get("status") == "FAIL"
+
+
+def connector_fixes(python, root, have_7z=None):
+    """Buttons for a failing connector on the Verify page: install 7-Zip when missing, then get the
+    connector from D-BOX's own download. Without them the page had no way forward (VM, installer.5)."""
+    if not python:              # no Python found yet (never on the Verify page): nothing to run
+        return []
+    if have_7z is None:
+        have_7z = bool(find_7z())
+    out = []
+    if not have_7z:
+        out.append({"action": "winget", "id": "7zip.7zip", "label": "Install 7-Zip"} if IS_WIN else
+                   {"action": "pacman", "packages": ["7zip"], "label": "Install 7-Zip"})
+    out.append({"action": "run", "argv": connector_fetch_argv(python, root), "label": "Get connector from D-BOX…",
+                "explain": "Downloads D-BOX's own Motion Core 11.6.0 (504 MB) from d-box.com, checks that it is "
+                           "exactly the file the bridge was tested with, takes its connector (1.0.0.20036) out "
+                           "with 7-Zip and puts it in place; the current one is backed up first. Nothing of "
+                           "D-BOX's is installed. Close Star Citizen first. This can take several minutes."
+                           + ("" if have_7z else " Install 7-Zip first (the other button).")})
+    return out
+
+
 def fake_game_argv(python, root, *args):
     """tools/sc_fake_game.py of the program folder (0.3.0+): the connection test without the game.
     Without --motion it never reports a pilot seat, so nothing moves."""
@@ -742,7 +789,7 @@ def fix_explain(fix):
     if a == "guide":
         return "Opens a terminal with the guided install."
     if a == "run":
-        return "Runs: %s" % " ".join(quote(x) for x in fix.get("argv", []))
+        return fix.get("explain") or "Runs: %s" % " ".join(quote(x) for x in fix.get("argv", []))
     return ""
 
 

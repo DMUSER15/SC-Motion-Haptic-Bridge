@@ -919,18 +919,29 @@ class Setup(QtWidgets.QMainWindow):
             self.verify_rows.row("err", "The verifier gave no answer").set("FAIL", "exit %s" % code, output=lines[-20:])
             return
         # PASS green; WARN = a note that does not stop anything (grey); FAIL red (+ Report a problem)
+        # A connector that does not work with the bridge is amber (needs you, with buttons), not red:
+        # the user can fix it here (Get connector from D-BOX…), and before there was no way forward.
         order = {"FAIL": 0, "PASS": 1, "WARN": 2}
-        fails = [c for c in checks if c["status"] == "FAIL"]
+        conn = [c for c in checks if W.is_connector_fail(c)]
+        fails = [c for c in checks if c["status"] == "FAIL" and not W.is_connector_fail(c)]
         notes = [c for c in checks if c["status"] == "WARN"]
-        r = self.verify_rows.row("verdict", "Problems found" if fails else "Everything checks out")
-        r.set("FAIL" if fails else "DONE", "%d checks%s." % (len(checks), ", %d note(s)" % len(notes) if notes else "")
+        r = self.verify_rows.row("verdict", "Problems found" if fails else
+                                 "One thing needs you" if conn else "Everything checks out")
+        r.set("FAIL" if fails else "BLOCKED" if conn else "DONE",
+              "%d checks%s." % (len(checks), ", %d note(s)" % len(notes) if notes else "")
               + (" Report: %s" % W.redact(rep) if rep else ""))
-        for i, e in enumerate(sorted(checks, key=lambda c: order.get(c["status"], 3))):
+        for i, e in enumerate(sorted(checks, key=lambda c: -1 if W.is_connector_fail(c) else order.get(c["status"], 3))):
             rr = self.verify_rows.row("c%d" % i, "%s — %s" % (e.get("area", ""), e.get("check", "")))
+            if W.is_connector_fail(e):
+                rr.set("BLOCKED", e.get("detail", "") + "\nThe game's D-BOX connector on this PC does not work with "
+                       "the bridge. Press Get connector from D-BOX… (game closed), then the page checks again.")
+                self.add_fixes(rr, W.connector_fixes(self.python, self.program["root"]), self.run_verify)
+                continue
             st = {"WARN": "NOTE"}.get(e["status"], e["status"])
             rr.set(st, e.get("detail", "") + (("\n" + e["fix"]) if e.get("fix") and e["status"] in ("FAIL", "WARN") else ""))
-        self.verify_ok = not fails and verdict is not None
+        self.verify_ok = not fails and not conn and verdict is not None
         self.say("The verifier found %d problem(s): press Report a problem." % len(fails) if fails else
+                 "The game's D-BOX connector needs replacing: press Get connector from D-BOX…" if conn else
                  "The setup is complete." + (" Grey rows are notes." if notes else ""))
 
     # ------------------------------------------------------------------ page: connection test
