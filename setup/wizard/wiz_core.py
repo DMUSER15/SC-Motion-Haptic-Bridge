@@ -351,6 +351,23 @@ def describe_folder(root):
             "version": (m or {}).get("version")}
 
 
+def engine_problem(root):
+    """None when the program folder's installers can talk to this setup program (they print @@SCM events with
+    SCM_EVENTS=1, setup/common/scm_common.py event()); else a plain sentence why not.
+    S3 2026-12-05: a developer checkout on the YawVR parity line (b3a63f0) had no events; the Checks page only
+    said "The installer gave no answer (exit 5)"."""
+    p = os.path.join(root or "", "setup", "common", "scm_common.py")
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return "%s has no setup/common/scm_common.py" % redact(root)
+    if "SCM_EVENTS" in text and "def emit_row" in text:
+        return None
+    return ("the installer in %s is from an older version or another branch: it cannot report its checks to this "
+            "setup program" % redact(root))
+
+
 def find_existing():
     """The program folder already on this PC, or None: the one the installer saved, else the
     default folder (or SC_SETUP_FOLDER)."""

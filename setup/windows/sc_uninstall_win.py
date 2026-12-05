@@ -4,8 +4,8 @@
   py -3 %USERPROFILE%\\sc-motion\\sc_uninstall_win.py            asks, then uninstalls (what Settings ->
                                                                Apps -> Motion Bridge Control -> Uninstall and
                                                                the Start menu entry run)
-  py -3 sc_uninstall_win.py plan [--remove-settings]          read-only: what it would do
-  py -3 sc_uninstall_win.py apply --yes [--remove-settings]   no questions (scripts, tests)
+  py -3 sc_uninstall_win.py plan [--remove-settings] [--remove-logs]          read-only: what it would do
+  py -3 sc_uninstall_win.py apply --yes [--remove-settings] [--remove-logs]   no questions (scripts, tests)
   py -3 sc_uninstall_win.py register                          (re)write the Apps entry + Start menu entry
                                                                (the installer's step 14 and the updater)
 
@@ -21,11 +21,16 @@ program files, the Start menu entries and the Apps entry are kept, so you can ru
   4 shortcuts    Start menu: "Motion Bridge Control", "Start StarCitizen - Motion Enabled",
                  "Uninstall Motion Bridge Control" (and the pre-0.3.0 "Star Citizen Motion - Control window")
   5 apps-entry   the entry in Settings -> Apps (HKCU ... \\Uninstall\\SC-Motion-Bridge)
-  6 addons       %LOCALAPPDATA%\\sc-motion\\addons (installed add-ons such as the MFD)
+  6 addons       each installed add-on's own remove step (its Start menu entries, launchers), then
+                 %LOCALAPPDATA%\\sc-motion\\addons
   7 settings     ONLY with --remove-settings (or when you choose it): %USERPROFILE%\\sc_haptics (effects),
-                 %APPDATA%\\sc-motion (saved choices, taps, window settings), %LOCALAPPDATA%\\sc-motion (logs,
-                 setup logs and reports, connector vault), lm.crt, lm.key, lm_certs, livemotion.crt.orig,
-                 sc_motion_update_backup, sc_certswap_backup, lm_capture (logs, recordings)
+                 %APPDATA%\\sc-motion (saved choices, taps, window settings), %LOCALAPPDATA%\\sc-motion except its
+                 log folders (connector vault, download cache), lm.crt, lm.key, lm_certs, livemotion.crt.orig,
+                 sc_motion_update_backup, sc_certswap_backup
+  7b logs        KEPT unless --remove-logs (or "y" to the question): %LOCALAPPDATA%\\sc-motion\\logs (error logs),
+                 \\collected-logs (Collect logs zips), \\setup (setup logs and reports), lm_capture (run logs,
+                 recordings). Collect-logs zips that older versions kept in <program folder>\\logs are moved to
+                 %LOCALAPPDATA%\\sc-motion\\collected-logs first
   8 runtime      %USERPROFILE%\\sc-motion (the installed runtime copies, this program among them)
   9 program      the program folder the installer saved (%USERPROFILE%\\SC-Motion-Haptic-Bridge) and its
                  older copies (<folder>.old-<time>, kept by the setup program). A git clone is never
@@ -67,6 +72,10 @@ CONFIG = os.environ.get("SC_SCM_CONFIG", os.path.join(APPDATA, "sc-motion", "con
 START_MENU = os.path.join(APPDATA, "Microsoft", "Windows", "Start Menu", "Programs")
 LAUNCHER_LNK = os.path.join(START_MENU, "Start StarCitizen - Motion Enabled.lnk")
 UNINSTALL_LNK = os.path.join(START_MENU, "Uninstall %s.lnk" % NAME)
+# Start menu entries that add-ons make (MFD 0.4's sc_mfd_install.py WIN_TITLES). Normally their own remove step
+# deletes them (run below); this list only catches what a failed or missing remove step left behind.
+ADDON_TITLES = ("Start StarCitizen - Motion + MFD", "Star Citizen - MFD", "Star Citizen - MFD Configurator",
+                "Star Citizen - MFD Error Logs")
 CRT = os.path.join(H, "lm.crt")
 ORIG = os.path.join(H, "livemotion.crt.orig")
 FOLDER_NAME = "SC-Motion-Haptic-Bridge"
@@ -232,7 +241,7 @@ def register(repo, python_exe=None):
 
 # ----------------------------------------------------------------------------- what is there
 def shortcut_paths():
-    out = [LAUNCHER_LNK, UNINSTALL_LNK]
+    out = [LAUNCHER_LNK, UNINSTALL_LNK] + [os.path.join(START_MENU, t + ".lnk") for t in ADDON_TITLES]
     try:
         import winshortcut as WS
         out += [WS.lnk_path()] + [os.path.join(WS.start_menu(), t + ".lnk") for t in WS.OLD_TITLES]
@@ -313,11 +322,29 @@ def program_folders(cfg):
     return out
 
 
+LOCAL_SCM = os.path.join(LOCALAPPDATA, "sc-motion")
+COLLECTED = os.path.join(LOCAL_SCM, "collected-logs")
+LOG_NAMES = ("logs", "collected-logs", "setup")     # log folders inside %LOCALAPPDATA%\sc-motion (setup = reports)
+
+
 def settings_paths():
-    return [p for p in (os.path.join(H, "sc_haptics"), os.path.join(APPDATA, "sc-motion"),
-                        os.path.join(LOCALAPPDATA, "sc-motion"), CRT, os.path.join(H, "lm.key"),
-                        os.path.join(H, "lm_certs"), ORIG, os.path.join(H, "sc_motion_update_backup"),
-                        os.path.join(H, "sc_certswap_backup"), os.path.join(H, "lm_capture"))
+    """Settings (removed only with --remove-settings). Logs are not settings: see log_paths()."""
+    local = []
+    try:
+        local = [os.path.join(LOCAL_SCM, n) for n in sorted(os.listdir(LOCAL_SCM))
+                 if n not in LOG_NAMES and n != "addons"]
+    except OSError:
+        pass
+    return [p for p in [os.path.join(H, "sc_haptics"), os.path.join(APPDATA, "sc-motion")] + local
+            + [CRT, os.path.join(H, "lm.key"), os.path.join(H, "lm_certs"), ORIG,
+               os.path.join(H, "sc_motion_update_backup"), os.path.join(H, "sc_certswap_backup")]
+            if os.path.lexists(p)]
+
+
+def log_paths():
+    """Logs: run logs, error logs, Collect-logs zips, setup reports. KEPT unless --remove-logs (user rule
+    2026-12-05: logs survive an uninstall by default)."""
+    return [p for p in [os.path.join(LOCAL_SCM, n) for n in LOG_NAMES] + [os.path.join(H, "lm_capture")]
             if os.path.lexists(p)]
 
 
@@ -336,7 +363,7 @@ def running_now():
     return out
 
 
-def plan(remove_settings):
+def plan(remove_settings, remove_logs=False):
     """-> list of (part, title, [(path, action, note)])."""
     cfg = load_config()
     parts = []
@@ -352,15 +379,23 @@ def plan(remove_settings):
     addons = os.path.join(LOCALAPPDATA, "sc-motion", "addons")
     parts.append(("addons", "Installed add-ons", [(addons, "delete", "")] if os.path.isdir(addons) else []))
     sett = settings_paths()
-    parts.append(("settings", "Your settings, certificate and logs",
+    parts.append(("settings", "Your settings and certificate",
                   [(p, "delete" if remove_settings else "keep", "") for p in sett]))
+    # Collect-logs zips of versions before 0.3.0-alpha.installer.7 sit in the program folder's logs\: move them
+    # out first so deleting the program folder does not take them (or delete them with --remove-logs)
+    old_logs = [os.path.join(d, "logs") for d, ok, _w in program_folders(load_config()) if ok
+                and os.path.isdir(os.path.join(d, "logs"))]
+    parts.append(("logs", "Your logs (run logs, error logs, Collect-logs zips, setup reports)",
+                  [(p, "delete" if remove_logs else "keep", "") for p in log_paths()]
+                  + [(p, "delete" if remove_logs else "save-logs", "" if remove_logs else "to " + COLLECTED)
+                     for p in old_logs]))
     parts.append(("runtime", "Installed runtime files", [(INSTALL, "delete", "")] if os.path.isdir(INSTALL) else []))
     parts.append(("program", "Program folder", [(d, "delete" if ok else "keep", why) for d, ok, why in program_folders(cfg)]))
     return parts
 
 
 ACTION_WORDS = {"restore": "put back D-BOX's original", "move": "move to the backup", "delete": "delete",
-                "keep": "keep"}
+                "keep": "keep", "save-logs": "move your logs out"}
 
 
 def show(parts, say=print):
@@ -404,14 +439,34 @@ def _backup_name(bdir, path):
     return os.path.join(bdir, (drive.rstrip(":\\/") or "root"), rest.lstrip("\\/"))
 
 
-def apply(remove_settings, say=print):
+def remove_addons(say=print):
+    """Run every installed add-on's own remove step (Start menu entries, tap files, launchers) before the add-on
+    folder is deleted. VM 2026-12-05: the MFD's "Start StarCitizen - Motion + MFD" entry stayed after Uninstall
+    because the folder was deleted without it. -> [problem text]."""
+    try:
+        import scm_addons as A
+    except ImportError as e:
+        return ["add-on remove steps not run (%s)" % e]
+    probs = []
+    for name in sorted(A.installed()):
+        lines = []
+        try:
+            A.cmd_remove(name, ["--yes"], say=lines.append)
+        except Exception as e:  # noqa: BLE001  one add-on must not stop the uninstall
+            probs.append("%s: %s" % (name, e))
+        for ln in lines:
+            say("      " + ln)
+    return probs
+
+
+def apply(remove_settings, say=print, remove_logs=False):
     """-> (exit code, [(part, ok, text)])."""
     busy = running_now()
     if busy:
         for x in busy:
             say("REFUSED: running: %s" % x)
         return 2, []
-    parts = plan(remove_settings)
+    parts = plan(remove_settings, remove_logs)
     bdir = backup_root()
     record = {"time": os.path.basename(bdir), "version": version_of(load_config().get("repo")), "moved": [],
               "restored": [], "deleted": []}
@@ -442,6 +497,16 @@ def apply(remove_settings, say=print):
                     record["moved"].append({"from": path, "to": dst})
                 elif part == "apps-entry":
                     reg_delete()
+                    record["deleted"].append(path)
+                elif action == "save-logs":
+                    dst = os.path.join(COLLECTED, "from-%s-%s" % (os.path.basename(os.path.dirname(path)),
+                                                                  os.path.basename(bdir)))
+                    os.makedirs(COLLECTED, exist_ok=True)
+                    shutil.move(path, dst)
+                    record["moved"].append({"from": path, "to": dst})
+                elif part == "addons":
+                    errs.extend(remove_addons(say))
+                    _rm(path)
                     record["deleted"].append(path)
                 else:
                     _rm(path)
@@ -524,14 +589,16 @@ def interactive():
         print("Not started as administrator: the certificate part will probably fail (nothing else is removed then).\n")
     print("This is what will happen:")
     show(plan(False))
-    print("\nYour settings (effects, saved choices, your certificate, logs) are KEPT unless you choose 2.")
+    print("\nYour settings (effects, saved choices, your certificate) are KEPT unless you choose 2.")
+    print("Your logs (run logs, error logs, Collect-logs zips in %s) are KEPT unless you say so below." % COLLECTED)
     a = ask("\n  1 = uninstall, keep my settings\n  2 = uninstall and remove my settings too\n  q = cancel\n"
             "Your choice (1/2/q, Enter = cancel): ").lower()
     if a not in ("1", "2"):
         print("Cancelled; nothing was changed.")
         pause()
         return 3
-    code, results = apply(a == "2")
+    rl = ask("\n  [ ] Also delete your logs? (y = delete them, Enter = keep them): ").lower() in ("y", "yes")
+    code, results = apply(a == "2", remove_logs=rl)
     print()
     for part, ok, text in results:
         print("  %-12s %s  %s" % (part, "done" if ok else "NOT DONE", text))
@@ -550,7 +617,8 @@ def main(argv):
     cmd = args[0] if args and not args[0].startswith("-") else None
     opts = args[1:] if cmd else args
     remove = "--remove-settings" in opts
-    unknown = [o for o in opts if o not in ("--remove-settings", "--yes")]
+    remove_logs = "--remove-logs" in opts
+    unknown = [o for o in opts if o not in ("--remove-settings", "--remove-logs", "--yes")]
     if unknown or cmd not in (None, "plan", "apply", "register"):
         print(__doc__)
         return 1
@@ -563,7 +631,7 @@ def main(argv):
         return 0 if ok else 6
     if cmd == "plan":
         print("%s uninstall plan (read-only)" % NAME)
-        show(plan(remove))
+        show(plan(remove, remove_logs))
         busy = running_now()
         if busy:
             print("Running now (apply refuses until closed): " + "; ".join(busy))
@@ -571,7 +639,7 @@ def main(argv):
     if "--yes" not in opts:
         print("apply needs --yes (or start without arguments: it asks)")
         return 3
-    code, results = apply(remove)
+    code, results = apply(remove, remove_logs=remove_logs)
     for part, ok, text in results:
         print("%-12s %s  %s" % (part, "done" if ok else "NOT DONE", text))
         C.event("uninstall", part=part, ok=ok, detail=text)

@@ -19,7 +19,7 @@ same programs sc_start.py starts) and writes logs to ~/lm_capture/verify/.
 Exit codes: 0 PASS, 9 WARN, 10 FAIL, 1 usage, 2 --live refused (something running).
 Test override (stand-ins only): SC_VERIFY_CAPTURE_SCRIPT replaces ~/SC_Motion_Server.py for --live.
 """
-import glob, os, re, subprocess, sys
+import glob, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -184,18 +184,43 @@ def sec_dbox(R, gp):
     if kinds["other"]:
         R.add("WARN", "dbox", "unknown certificate copies", "%d copies are neither" % kinds["other"],
               "python3 ~/sc_lmcert.py status")
+    sec_connector_logs(R, gp)
+
+
+def sec_connector_logs(R, gp):
+    """The game-side logs of the build played last: LiveMotionConnector.log errors (an error written before
+    the game's last connection is old: CN-6) and Game.log's D-BOX start line (SA-3)."""
     logs = [os.path.join(d, "LiveMotionConnector.log") for _ch, d in L.game_builds(gp)]
     logs = sorted((x for x in logs if os.path.isfile(x)), key=os.path.getmtime)
     logp = logs[-1] if logs else ""        # the build played last (LIVE, PTU, ...)
     if os.path.isfile(logp):
-        t = open(logp, errors="replace").read().splitlines()[-400:]
+        with open(logp, errors="replace") as f:
+            t = f.read().splitlines()[-400:]
         bad = [x for x in t if re.search(r"certificate verify failed|Handshake failed|UNAVAILABLE|error", x, re.I)]
-        R.add("WARN" if bad else "INFO", "dbox", "connector log (game side)",
-              (bad[-1].strip()[:110] if bad else "no errors in the last 400 lines"),
-              "if the game ran with the pipeline up: python3 ~/sc_lmcert.py status")
+        written = os.path.getmtime(logp)
+        contact = K.last_game_contact(LAUNCH_DIR)
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(written))
+        if bad and contact and contact > written + 60:
+            # CN-6 2026-12-05: connector 1.0.0.20036 writes this log only on errors, so a fixed problem's last line
+            # stays in it after later sessions connected fine
+            R.add("INFO", "dbox", "connector log (game side)",
+                  "old: last written %s, before the game's last connection (%s); last line there: %s" % (
+                      when, time.strftime("%Y-%m-%d %H:%M", time.localtime(contact)), bad[-1].strip()[:70]))
+        else:
+            R.add("WARN" if bad else "INFO", "dbox", "connector log (game side)",
+                  (bad[-1].strip()[:110] if bad else "no errors in the last 400 lines") + " (written %s)" % when,
+                  "if the game ran with the pipeline up: python3 ~/sc_lmcert.py status")
     else:
         R.add("INFO", "dbox", "connector log (game side)", "none yet (written when the game runs)")
-
+    glogs = sorted((p for p in (os.path.join(d, "Game.log") for _ch, d in L.game_builds(gp)) if os.path.isfile(p)),
+                   key=os.path.getmtime)
+    if glogs:
+        stamp = K.dbox_initialized(glogs[-1])
+        build = os.path.basename(os.path.dirname(glogs[-1]))
+        R.add("INFO", "dbox", "game started its D-BOX side", (
+            "yes, %s Game.log %s" % (build, stamp)) if stamp else
+            "no 'DBOX successfully initialized' line in %s Game.log (written %s)" % (
+                build, time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(glogs[-1])))))
 
 def sec_cert(R, gp):
     env = L.full_env(gp, L.simhub_dir())

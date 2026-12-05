@@ -10,6 +10,12 @@
 - `connector fetch` downloads again when d-box.com refuses Python's downloader (HTTP 403, seen on a fresh Windows): it then uses PowerShell (Windows) or curl.
 - Installing an add-on (for example the MFD from Motion Bridge Control) now also installs the Python modules it **requires** when they are missing (Windows: `pip install --user`, after the same confirmation; Linux: prints the package line). Before, the MFD installed but crashed at every start with "No module named PIL".
 
+### Uninstall, logs and verifier (installer.7)
+- **Logs survive an uninstall** unless you ask: the uninstaller asks "Also delete your logs?" (Enter = keep; `--remove-logs` for scripts). "Remove my settings" no longer deletes logs. On Windows, Collect logs now saves to `%LOCALAPPDATA%\sc-motion\collected-logs` (outside the program folder); zips an older version left in the program folder are moved there during uninstall.
+- Verifier `--last-session` with D-BOX connector 1.0.0.20036: "game connected" and "telemetry arriving" now PASS for its call style (they said FAIL although motion worked); an old error line in the connector's log no longer gives a WARN forever; new row "game started its D-BOX side" from Game.log.
+- Setup program: a program folder whose installer cannot report to the setup program (an older version, or a git copy on another branch) is now named on the Get ready page with **Use another folder…** (and **Replace with a fresh copy** for a downloaded copy), instead of the Checks page saying only "The installer gave no answer".
+- Uninstall now runs each installed add-on's own remove step before deleting the add-ons folder, so the MFD's Start menu entry "Start StarCitizen - Motion + MFD" (and its other entries) go too; the uninstaller also checks the all-users Start menu.
+
 ### A working D-BOX connector for new users (installer.5)
 - HaptiSync's 3.x connector does not connect to the bridge (tested on Windows and on a Linux rig), so the tools now report 3.x as **FAIL**; `repair` keeps it as it is and says how to get a working version.
 - **Connector 1.0.0.20036** works with the bridge: the capture server now also answers this connector's call style. It is inside D-BOX's own still-public **Motion Core 11.6.0** download. New: `sc_lmcert.py connector fetch` (Windows: `sc_cert_win.py lmcert connector fetch`) and the button **Get connector from D-BOX…** in Motion Bridge Control (shown only when the connector check fails) download it from d-box.com, check its checksum, take the connector out with **7-Zip** and put it in place with a backup. We never host D-BOX's files. 7-Zip is needed only for this, not for the install.
@@ -24,8 +30,6 @@
 - `repair` replaces a 1.x connector with a 2.x copy found on the PC (a saved working copy, or HaptiSync's copy when that is 2.x), backup first. `connector install FILE` puts a 2.x file you were given in place. The working copy is kept in `sc-motion/connector-good` next to the vault, so `repair` can put it back after a D-BOX update.
 - `repair` and `connector install` also add the connector's log settings when they are missing (never overwritten), so the connector writes `LiveMotionConnector.log` next to the game.
 - Do not uninstall D-BOX HaptiSync for this: it can remove the whole `LiveMotion` folder.
-
-## 0.2.3-alpha.yawvr.3 (testing branch `yawvr-testing`, no release)
 
 ### Motion Bridge Control, uninstaller, release lines (installer.4)
 - **Motion Bridge Control** is the new name of the control window: Start menu entry, window title, Linux menu entry, setup program and messages. The old Start menu entry "Star Citizen Motion - Control window" (and the old Linux menu name) is replaced the first time the installer, the launcher or the window runs.

@@ -48,8 +48,9 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 | Logs | the newest log; a mark when a new error log was saved | Open latest log (your text editor); Log viewer; **Collect logs** (below) |
 
 ### Collect logs (for a bug report)
-**Collect logs** on the Logs card copies every log into the bridge folder's `logs/` folder
-(`~/SC-Motion-Haptic-Bridge/logs/` on Linux, the repository folder the installer saved on Windows), as
+**Collect logs** on the Logs card copies every log into a collection folder (Linux: the bridge folder's
+`logs/`, e.g. `~/SC-Motion-Haptic-Bridge/logs/`; Windows: `%LOCALAPPDATA%\sc-motion\collected-logs`, outside the program
+folder so the zips survive an uninstall), as
 `sc-motion-logs_<date>_<time>/` and a `.zip` of it next to it, then opens the folder: attach the zip.
 It holds the launch logs (bridge, capture server, add-ons, SimHub on Linux; rotated copies), the error
 logs (newest 20), the newest 5 verifier reports, SimHub's `SimHub.txt`, the game's

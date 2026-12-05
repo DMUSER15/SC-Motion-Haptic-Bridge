@@ -63,7 +63,18 @@ CAPTURE_RESTART_TEXT = (
     "of this game session (seen on 21 Nov).\n\nKeep capture server: only the bridge and the add-ons start "
     "again; the game stays connected (recommended).\nRestart everything: only if motion is already lost; "
     "then restart the game too.")
-LOGS_FOLDER = os.environ.get("SC_MOTION_LOGS_FOLDER") or os.path.join(REPO, "logs")   # Collect logs (Logs card)
+def _collect_folder():
+    """Collect logs output. Windows: %LOCALAPPDATA%\\sc-motion\\collected-logs, outside the program folder, so the
+    zips survive an uninstall (the uninstaller keeps logs unless asked). Linux: <bridge folder>/logs (git-ignored)."""
+    if os.environ.get("SC_MOTION_LOGS_FOLDER"):
+        return os.environ["SC_MOTION_LOGS_FOLDER"]
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(base, "sc-motion", "collected-logs")
+    return os.path.join(REPO, "logs")
+
+
+LOGS_FOLDER = _collect_folder()   # Collect logs (Logs card)
 LOGS_PREFIX = "sc-motion-logs_"
 LOGS_KEEP = 10              # collections kept in LOGS_FOLDER (older ones are removed)
 LOG_COPY_MAX = 10_000_000   # bytes per file; a bigger log is copied from its end
@@ -1366,7 +1377,7 @@ class Control:
         "copied from their end.\n")
 
     def collect_logs(self, dest=None):
-        """Copy every log (log_files_to_collect) into <bridge folder>/logs/sc-motion-logs_<time>/ and zip it next to it.
+        """Copy every log (log_files_to_collect) into LOGS_FOLDER/sc-motion-logs_<time>/ and zip it next to it.
         -> {"folder", "zip" (or None), "files": n, "skipped": [(path, why)]}. Keeps the newest LOGS_KEEP collections."""
         dest = dest or LOGS_FOLDER
         stamp = time.strftime("%Y-%m-%d_%H%M%S")

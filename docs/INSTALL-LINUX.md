@@ -260,7 +260,7 @@ After the session:
 python3 ~/SC-Motion-Haptic-Bridge/setup/linux/sc_motion_verify.py --last-session
 ```
 
-Expected PASS lines: `game connected (GetIdentification)`, `telemetry stream opened`, `vehicle frames (ev3)` with a large count, `bridge saw you seated with motion`.
+Expected PASS lines: `game connected`, `telemetry arriving`, `vehicle frames (ev3)` with a large count (connector 2.0; with 1.0.0.20036 "stream end" says the connector sent Stop), `bridge saw you seated with motion`.
 
 ---
 

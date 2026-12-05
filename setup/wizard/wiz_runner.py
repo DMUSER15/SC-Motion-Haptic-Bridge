@@ -350,7 +350,14 @@ def main(argv):
     if a.cmd == "update-apply":
         return cmd_update_apply(repo, a.channel, a.yes_motion)
     if a.cmd == "collect":
-        return cmd_collect(repo, a.out or os.path.join(repo, "logs"))
+        if a.out:
+            out = a.out
+        elif os.name == "nt":       # outside the program folder: survives an uninstall (same as the control window)
+            out = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local"),
+                               "sc-motion", "collected-logs")
+        else:
+            out = os.path.join(repo, "logs")
+        return cmd_collect(repo, out)
     if a.cmd == "live":
         return cmd_live(repo)
     return cmd_running(repo)

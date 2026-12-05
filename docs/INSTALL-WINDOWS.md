@@ -225,7 +225,7 @@ Follow this for the first run, and again after any update that warns that platfo
 py -3 $env:USERPROFILE\sc-motion\sc_verify_win.py --last-session
 ```
 
-Expected PASS lines: `game connected (GetIdentification)`, `telemetry stream opened`, `vehicle frames (ev3)` with a large count, `bridge saw you seated with motion`.
+Expected PASS lines: `game connected`, `telemetry arriving`, `vehicle frames (ev3)` with a large count (connector 2.0; with 1.0.0.20036 "stream end" says the connector sent Stop), `bridge saw you seated with motion`.
 
 ## 11. Later
 
@@ -264,8 +264,10 @@ Settings → Apps → **Motion Bridge Control** → Uninstall, or the Start menu
 | D-BOX's `livemotion.crt` copies | every copy that holds your certificate gets D-BOX's original back (`%USERPROFILE%\livemotion.crt.orig`); a copy that D-BOX never had (newer HaptiSync ships none) is moved to the backup folder. D-BOX's connector folders stay |
 | SimHub | the SC Haptics plugin (`SCHaptics.dll`), the "Star Citizen" game definition and its registration are moved to the backup folder. SimHub's own settings, profiles and ShakeIt effects are not touched |
 | Start menu | "Motion Bridge Control", "Start StarCitizen - Motion Enabled" and "Uninstall Motion Bridge Control" are removed |
+| add-ons | each installed add-on's own remove step runs (for the MFD: its "Start StarCitizen - Motion + MFD" and other entries), then `%LOCALAPPDATA%\sc-motion\addons` is deleted |
 | program files | `%USERPROFILE%\sc-motion` and the program folder (`%USERPROFILE%\SC-Motion-Haptic-Bridge`) are deleted; the entry in Settings → Apps is removed |
-| your settings (only if you tick it) | `effects.json` (`%USERPROFILE%\sc_haptics`), saved choices and add-on settings (`%APPDATA%\sc-motion`), logs and the connector vault (`%LOCALAPPDATA%\sc-motion`), your certificate pair (`lm.crt`, `lm.key`, `lm_certs`), update backups |
+| your settings (only if you choose it) | `effects.json` (`%USERPROFILE%\sc_haptics`), saved choices and add-on settings (`%APPDATA%\sc-motion`), the connector vault and download cache (`%LOCALAPPDATA%\sc-motion`), your certificate pair (`lm.crt`, `lm.key`, `lm_certs`), update backups |
+| your logs (kept unless you answer **y** to "Also delete your logs?", or `--remove-logs`) | error logs (`%LOCALAPPDATA%\sc-motion\logs`), Collect-logs zips (`%LOCALAPPDATA%\sc-motion\collected-logs`), setup logs and reports (`%LOCALAPPDATA%\sc-motion\setup`), run logs (`%USERPROFILE%\lm_capture`). Collect-logs zips that an older version kept in the program folder's `logs` are moved to `collected-logs` first |
 | never | Python, PySide6 and the other Python modules, the .NET SDK, OpenSSL, SimHub, D-BOX HaptiSync Center, Star Citizen |
 
 The backup folder `%USERPROFILE%\sc_motion_uninstall_backup\<time>\` keeps what was moved out of D-BOX's and SimHub's folders (with `manifest.json`); delete it when you no longer need it. If you set D-BOX's Motion Engine service to Manual (section "Port 61666"), set it back to Automatic if you want to use D-BOX's own motion again.

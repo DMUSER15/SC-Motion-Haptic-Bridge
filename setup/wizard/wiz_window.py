@@ -429,7 +429,7 @@ class Setup(QtWidgets.QMainWindow):
         lay.addWidget(self.changes_box)
 
     def can_leave_ready(self):
-        return bool(self.python) and bool(self.program)
+        return bool(self.python) and bool(self.program) and not W.engine_problem(self.program["root"])
 
     def enter_ready(self):
         self.check_python()
@@ -484,10 +484,38 @@ class Setup(QtWidgets.QMainWindow):
             return
         if kind == "older_setup":
             self.log.write("line advice: " + text)
+        if self.engine_note():
+            return
         self.r_files.set("RUNNING", "checking for updates …")
         root = self.program["root"]
         argv = W.runner_argv(self.python, root, "update-check", "--channel", self.channel)
         self.work("Checking for updates", lambda: self.run_engine(argv), self.update_checked)
+
+    def engine_note(self):
+        """Amber row (Next stays off) when the program folder's installers cannot report to the setup program.
+        -> True when shown."""
+        why = W.engine_problem(self.program["root"])
+        if not why:
+            return False
+        p = self.program
+        self.log.write("engine problem: " + why)
+        if p["kind"] == "git":
+            self.r_files.set("BLOCKED", "Version %s: %s. Update that copy (Motion Bridge Control's Updates card, or "
+                             "git pull on a branch that has the setup program), or choose another folder." % (
+                                 p.get("version") or "unknown", why))
+        else:
+            self.r_files.set("BLOCKED", "%s. Replace it with a fresh copy (the old folder is kept as a backup), or "
+                             "choose another folder." % (why[:1].upper() + why[1:]))
+            self.r_files.add_button("Replace with a fresh copy", self.fresh_copy,
+                                    "Downloads the newest version; the old folder is kept as a backup.")
+        self.r_files.add_button("Use another folder…", self.other_folder)
+        self.r_files.add_button("Check again", self.check_files)
+        self.update_nav()
+        return True
+
+    def other_folder(self):
+        self.change_folder()
+        self.check_files()
 
     def update_checked(self, res):
         if isinstance(res, Exception):
@@ -649,7 +677,13 @@ class Setup(QtWidgets.QMainWindow):
         rows = [e for e in events if e.get("ev") == "row"]
         if not rows:
             r = self.check_rows.row("err", "The check did not run")
-            r.set("FAIL", "The installer gave no answer (exit %s)." % code, output=lines[-20:])
+            why = W.engine_problem(self.program["root"]) if self.program else None
+            if why or any(x.lstrip("| ").startswith("RESULT:") for x in lines):
+                r.set("FAIL", "The installer ran but sent nothing this setup program can read (exit %s): %s. "
+                      "Go back and update the program folder or choose another one." % (
+                          code, why or "it is from an older version or another branch"), output=lines[-20:])
+            else:
+                r.set("FAIL", "The installer gave no answer (exit %s)." % code, output=lines[-20:])
             return
         locs = [e for e in events if e.get("ev") == "location"]
         deps = [e for e in rows if e["group"] == "dep"]

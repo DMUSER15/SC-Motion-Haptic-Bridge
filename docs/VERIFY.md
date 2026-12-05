@@ -52,8 +52,10 @@ Together they cover the whole chain except SimHub's own motion output to the rig
 | live | bridge listening | `lm_simhub4t.py` bound UDP 61700 | `ss -ulpn` shows who holds it |
 | live | bridge → SimHub packet | zero frames in; packets of the registered definition's size and signature (134 bytes for the 24-field one) with zero motion out | bridge log in `lm_capture/verify` |
 | live | tee → plugin copy | the tee copies every datagram to UDP 61701 | bridge log |
-| session | game connected (GetIdentification) | the game's connector reached the capture server and was accepted | certificate (`sc_lmcert.py status`), connector log |
-| session | telemetry stream opened | the game opened the event stream | as above |
+| session | game connected | the game's connector reached the capture server and was accepted (connector 2.0: GetIdentification + stream; connector 1.0.0.20036: unary calls) | certificate (`sc_lmcert.py status`), connector log |
+| session | telemetry arriving | the game sends events (2.0: stream opened; 1.0.0.20036: PostEvent calls). With 1.0.0.20036 there is no per-event count at the end: use the tee rx line | as above |
+| dbox | connector log (game side) | errors in `LiveMotionConnector.log`. An error line written **before** the game's last connection is shown as INFO "old" (connector 1.0.0.20036 writes this log only on errors, so an old line stays) | `sc_lmcert.py status` |
+| dbox | game started its D-BOX side | Game.log has `DBOX successfully initialized` (the game started LiveMotion). Missing after a game start: the game's D-BOX support did not start | INFO only |
 | session | vehicle frames (ev3) | number of vehicle frames received; other event counts listed | sit in a pilot seat with engines on |
 | session | bridge saw you seated with motion | lines with `active=1 seat=1` in the bridge log | the seat gate needs the pilot seat |
 
@@ -70,8 +72,8 @@ Together they cover the whole chain except SimHub's own motion output to the rig
   ```
 - **`--last-session`** after flying:
   ```
-  PASS  session  game connected (GetIdentification) yes
-  PASS  session  telemetry stream opened            yes
+  PASS  session  game connected                     yes (connector 2.0 stream)
+  PASS  session  telemetry arriving                 yes
   PASS  session  vehicle frames (ev3)               152000 frames; events 0:..., 3:..., 10:...
   PASS  session  bridge saw you seated with motion  N status lines with active=1 seat=1
   ```
