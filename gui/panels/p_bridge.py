@@ -7,6 +7,14 @@ import ui_base
 from ui_base import Panel as Base
 
 PANEL = {"id": "bridge", "title": "Motion bridge"}
+# Start-up check boxes (the same settings as the Settings menu): what starts with the bridge
+AUTO = (("start_simhub", "SimHub", "simhub",
+         "Start SimHub after the bridge self-test (when it is not running already)"),
+        ("start_gamelink", "YawVR GameLink", "yawvr",
+         "Start YawVR GameLink after the bridge self-test (through Steam). Shown when the GameLink plugin is added"),
+        ("start_launcher", "RSI Launcher", None,
+         "Start the RSI Launcher once the start-up has finished (once per window; never while the game runs or "
+         "after an update changed platform movement values)"))
 STEP_ICON = {"ok": "✔", "warn": "⚠", "fail": "✖", "run": "…", "decide": "?"}
 
 
@@ -28,6 +36,17 @@ class Panel(Base):
         self.cert_text.setWordWrap(True)
         crow.addWidget(self.cert_text, 1)
         self.body.addLayout(crow)
+        arow = QtWidgets.QHBoxLayout()
+        arow.addWidget(QtWidgets.QLabel("Start with the bridge:"))
+        self.auto = {}
+        for key, text, _need, tip in AUTO:
+            cb = QtWidgets.QCheckBox(text)
+            cb.setToolTip(tip)
+            cb.toggled.connect(lambda on, k=key: self.control.set_setting(k, on))
+            arow.addWidget(cb)
+            self.auto[key] = cb
+        arow.addStretch(1)
+        self.body.addLayout(arow)
         self.steps = self.detail()
         self.decision = QtWidgets.QLabel("")
         self.decision.setTextFormat(QtCore.Qt.PlainText)
@@ -40,6 +59,10 @@ class Panel(Base):
         self.b_repair = self.button("Repair…", self.repair,
                                     "Puts your working LiveMotion certificate / connector copies back (backups first), "
                                     "checks them, and starts the bridge again. The game must be closed.")
+        self.b_fetch = self.button("Get connector from D-BOX…", self.fetch,
+                                   "No working D-BOX connector on this PC: download D-BOX's own Motion Core 11.6.0 "
+                                   "(504 MB, d-box.com) and take its connector 1.0.0.20036 out (needs 7-Zip).")
+        self.b_fetch.hide()
         self.b_cont = self.button("Continue anyway", self.cont)
         self.b_cont.hide()
         self.b_keep = self.button("Keep capture server", self.keep,
@@ -80,6 +103,40 @@ class Panel(Base):
             return
         self.control.run_task("repair", self.control.repair)
 
+    def fetch(self):
+        snap = self.control.snapshot()
+        if snap["game"]["game"]:
+            QtWidgets.QMessageBox.information(self, "D-BOX connector", "Close Star Citizen first.")
+            return
+        if not self.control.find_7z():
+            if self.control_platform() == "windows":
+                if QtWidgets.QMessageBox.question(
+                        self, "7-Zip needed", "The connector sits inside D-BOX's installer; 7-Zip takes it out.\n\n"
+                        "Install 7-Zip now with winget (Windows' package manager)?") != QtWidgets.QMessageBox.Yes:
+                    return
+                self.control.run_task("7zip", self.control.install_7zip)
+            else:
+                QtWidgets.QMessageBox.information(
+                    self, "7-Zip needed", "The connector sits inside D-BOX's installer; 7-Zip takes it out. Install it in "
+                    "a terminal, then press this button again:\n\n" + self.control.SEVENZIP_LINUX)
+            return
+        if QtWidgets.QMessageBox.question(
+                self, "Get the D-BOX connector from D-BOX",
+                "The game's D-BOX connector on this PC does not work with the bridge.\n\nThis downloads D-BOX's own "
+                "Motion Core 11.6.0 (504 MB) from d-box.com, checks that it is exactly the file the bridge was tested "
+                "with, takes its connector (1.0.0.20036) out with 7-Zip and puts it in place (the current one is backed "
+                "up first). Nothing of D-BOX's is installed. Motion is stopped meanwhile and started again.\n\n"
+                "Download now?") != QtWidgets.QMessageBox.Yes:
+            return
+        self.control.run_task("connector-fetch", self.control.fetch_connector)
+
+    def control_platform(self):
+        try:
+            import scm_control
+            return scm_control.PLATFORM
+        except Exception:  # noqa: BLE001
+            return "linux"
+
     def _decision(self):
         snap = self.control.snapshot()
         return snap.get("decision") or {} if snap["pipeline"] == "needs_decision" else {}
@@ -103,6 +160,13 @@ class Panel(Base):
                               override_cert=dec.get("override_cert", False), capture="keep")
 
     def refresh(self, snap):
+        inst = self.control.installed_outputs()
+        for key, _text, need, _tip in AUTO:
+            cb = self.auto[key]
+            cb.setVisible(need is None or need in inst)
+            cb.blockSignals(True)
+            cb.setChecked(bool(self.control.settings.get(key, key != "start_gamelink")))
+            cb.blockSignals(False)
         b = snap["bridge"]
         hb = b.get("hb") or {}
         self.light.set({"running": b["light"] if b["light"] != "off" else "amber", "starting": "amber",
@@ -143,6 +207,9 @@ class Panel(Base):
         self.b_start.setEnabled(not busy)
         self.b_stop.setEnabled(not busy and (running or b["alive"]))
         self.b_repair.setEnabled(not busy and not snap["game"]["game"])
+        con = snap.get("connector") or {}
+        self.b_fetch.setVisible(con.get("check") == 10)
+        self.b_fetch.setEnabled(not busy and not snap["game"]["game"])
         self.b_cont.setEnabled(not busy)
         self.b_keep.setEnabled(not busy)
         rep = snap.get("repair")

@@ -22,7 +22,7 @@ Full list: [CHANGELOG.md](CHANGELOG.md).
 
 Star Citizen sends motion telemetry through D-BOX's LiveMotion connector, a DLL the game loads from D-BOX's free HaptiSync Center software. The connector speaks gRPC over TLS to `127.0.0.1:61666`.
 
-This project puts a small receiver on that port and forwards the data to SimHub. The game and D-BOX's software are not modified. **The only file changed is D-BOX's trust certificate data file** (`livemotion.crt`, in D-BOX's folders), so that the connector accepts the local receiver. The menu entry **Star Citizen - Remove Motion Setup** (Linux) puts D-BOX's originals back.
+This project puts a small receiver on that port and forwards the data to SimHub. The game and D-BOX's software are not modified. **The only file changed is D-BOX's trust certificate data file** (`livemotion.crt`, in D-BOX's folders), so that the connector accepts the local receiver. Uninstalling puts D-BOX's originals back: Windows **Settings → Apps → Motion Bridge Control → Uninstall** (or the Start menu entry **Uninstall Motion Bridge Control**); Linux: the menu entry **Star Citizen - Remove Motion Setup**.
 
 ```
 Star Citizen ── D-BOX connector (unchanged)
@@ -38,17 +38,25 @@ lm_simhub4t.py tee ──► lm_simhub4.py bridge (100 Hz, seat gate, vehicle na
 
 Two ways to start it, both running the same steps in the same order (update check, certificate check, capture server and TLS self-test, tee and bridge with a zero-frame self-test, add-ons, SimHub with an active-game warning, a rig pause while you bring the platform up, then the game; clean-up after the game exits):
 
-- **Control window**: Linux `python3 gui/sc_control.py` from your copy of this repository (no menu entry of its own yet); Windows: Start menu **Star Citizen Motion - Control window** (new in 0.2.1-alpha). Guide: [docs/CONTROL-WINDOW.md](docs/CONTROL-WINDOW.md).
+- **Motion Bridge Control** (the window; called "control window" before 0.3.0): Windows Start menu **Motion Bridge Control**; Linux app menu **Motion Bridge Control** (or `python3 gui/sc_control.py` from your copy of this repository). Guide: [docs/CONTROL-WINDOW.md](docs/CONTROL-WINDOW.md).
 - **Start StarCitizen - Motion Enabled** (Linux menu) / the Start menu shortcut (Windows): the terminal launcher, as before.
 
 ## Install
+
+**Recommended: the setup program.** Download **SC-Motion-Setup.exe** (Windows) or **SC-Motion-Setup** (Linux) from the release page of **[v0.3.0](https://github.com/DMUSER15/SC-Motion-Haptic-Bridge/releases/tag/v0.3.0)** and start it. It checks what you have, offers a button for everything that is missing, downloads the bridge, installs it, verifies it and tests the connection without the game. Nothing to type. Run it again to repair.
+
+Windows may say "Windows protected your PC" because the program is not code-signed: press **More info → Run anyway**. The release page lists the program's SHA256 if you want to check the download.
+
+**Which setup program?** Only X.Y.0 releases (0.3.0, 0.4.0, 1.0.0 …) come with a setup program. Smaller updates (0.3.1, 0.3.2 …) have none: install with the setup program of their X.Y.0 release, then open **Motion Bridge Control** and update there (Updates card). See [Updates](#updates-and-rollback).
+
+Install by hand, step by step (advanced):
 
 - **Linux (CachyOS / Arch):** [docs/INSTALL-LINUX.md](docs/INSTALL-LINUX.md)
 - **Windows (largely untested, see above):** [docs/INSTALL-WINDOWS.md](docs/INSTALL-WINDOWS.md)
 
 Both installers start with a read-only plan, change nothing until every dependency is met, keep backups of everything they replace, and never overwrite your certificate pair or your effects.
 
-**You need:** Star Citizen (RSI Launcher; on Linux via LUG-Helper), D-BOX HaptiSync Center (free; no D-BOX hardware needed), SimHub, Python 3 with `grpcio` and `protobuf`, OpenSSL, and optionally the .NET SDK to build the SC Haptics plugin. The control window also needs PySide6 (`sudo pacman -S --needed pyside6`).
+**You need:** Star Citizen (RSI Launcher; on Linux via LUG-Helper), D-BOX HaptiSync Center (free; no D-BOX hardware needed), SimHub, Python 3 with `grpcio` and `protobuf`, OpenSSL, and optionally the .NET SDK to build the SC Haptics plugin. Motion Bridge Control also needs PySide6 (`sudo pacman -S --needed pyside6`; the Windows setup program installs it for you).
 
 ## Ship names and per-ship profiles
 
@@ -66,7 +74,12 @@ A seat with no profile of its own uses your default Star Citizen profile.
 
 ## Updates and rollback
 
-The launcher and the control window check GitHub for a newer release each time they start. When you are up to date they print one line and carry on; they pause only when an update exists, show exactly which files would change, and replace only those. They never touch your effects, SimHub's settings and profiles, or your certificates. If an update changes anything that shapes platform movement, they say so clearly and ask you to type YES and re-check your SimHub motion settings.
+Motion Bridge Control and the terminal launcher check GitHub for a newer release each time they start.
+
+- **Patch releases (0.3.1, 0.3.2 …)** are installed in place, from the Updates card of Motion Bridge Control (or the launcher's prompt).
+- **A new X.Y.0 release (0.4.0, 1.0.0 …)** may need new install steps, so it is not installed in place: Motion Bridge Control shows "needs the new setup program" with a link to its release page. Download that setup program and run it; it keeps your effects, settings and logs.
+
+ When you are up to date they print one line and carry on; they pause only when an update exists, show exactly which files would change, and replace only those. They never touch your effects, SimHub's settings and profiles, or your certificates. If an update changes anything that shapes platform movement, they say so clearly and ask you to type YES and re-check your SimHub motion settings.
 
 **This release changes the motion path, so you will see that warning.**
 
@@ -74,11 +87,11 @@ New: `python3 ~/sc_start.py rollback` (Windows: `sc_start_win.py rollback`) undo
 
 ## YawVR (testing branch, untested)
 
-This branch (`yawvr-testing`) adds a YawVR GameLink output (not tested on a seat) to 0.2.3-alpha: install SimHub, YawVR or both, and switch between them while running (one at a time). Read [docs/YAWVR.md](docs/YAWVR.md) first. Checked in YawVR GameLink (no seat); nobody has run it on a YawVR seat yet; reports are welcome. Releases (0.2.3-alpha and later) do not contain it.
+This branch (`yawvr-testing`) adds a YawVR GameLink output (not tested on a seat) to 0.3.0: install SimHub, YawVR or both, and switch between them while running (one at a time). Read [docs/YAWVR.md](docs/YAWVR.md) first. **One GameLink profile by default; one profile per vehicle class is an opt-in with a warning** (it can give unexpected, possibly intense motion), with **Back to a single profile** to roll back. Checked in YawVR GameLink and an emulated GameLink (no seat); nobody has run it on a YawVR seat yet. Please send what did and did not work with **YawVR test report…** (Motion output card). Releases do not contain it.
 
 ## Add-ons
 
-**[SC-MFD-Motion-Addon](https://github.com/DMUSER15/SC-MFD-Motion-Addon)** is the first add-on: a multi-function display on a Stream Deck, a touch screen or a second monitor (ship view, gear, shields, hits; buttons send keys). Install it from the control window's MFD card (**Install MFD**; the button reads **UPDATE MFD** when a newer release is out) or with `addon install mfd`. Its README lists the Python modules it needs (Pillow; PySide6, python-elgato-streamdeck + hidapi, python-evdev as you use them) with Linux and Windows install commands.
+**[SC-MFD-Motion-Addon](https://github.com/DMUSER15/SC-MFD-Motion-Addon)** is the first add-on: a multi-function display on a Stream Deck, a touch screen or a second monitor (ship view, gear, shields, hits; buttons send keys). Install it from Motion Bridge Control's MFD card (**Install MFD**; the button reads **UPDATE MFD** when a newer release is out) or with `addon install mfd`. Its README lists the Python modules it needs (Pillow; PySide6, python-elgato-streamdeck + hidapi, python-evdev as you use them) with Linux and Windows install commands.
 
 Optional add-ons (for example a cockpit display) receive a read-only copy of the telemetry on their own UDP port ("taps") and read the field database in `telemetry/sc_fields.json` to know what each value means. Install, update, roll back or remove them with `python3 setup/linux/sc_motion_install.py addon …` (Windows: `setup\windows\sc_install_win.py addon …`); every file is checked against the add-on's `release.json` first. An add-on never changes what the bridge sends to SimHub. Set `SC_START_NO_ADDONS=1` to start without them, or `LM_TEE_TAPS=0` to switch taps off in the tee.
 
@@ -114,14 +127,23 @@ You use this software at your own risk (see the licence: no warranty).
 | Folder | Contents |
 |---|---|
 | `scripts/` | Runtime scripts: launcher, capture server and its schema, tee and bridge, effects engine, certificate tools, plugin installer, clean-up, add-on taps. On Linux they are linked into your home folder; Windows copies them to `%USERPROFILE%\sc-motion`. |
-| `gui/` | The control window (Linux and Windows; PySide6). |
+| `gui/` | Motion Bridge Control, the window (Linux and Windows; PySide6). |
 | `plugin/` | SC Haptics SimHub plugin source and `effects.default.json`. |
 | `config/` | `effects.json` (your effects; never overwritten by updates) and `simhub/Star Citizen.simdef` (SimHub's game definition, installed by the installers). |
 | `telemetry/` | `sc_fields.json`, the field database (what each telemetry value is, its unit and how sure we are). |
 | `setup/` | Installers and verifiers for Linux and Windows, shared helpers, the update check and rollback, the add-on installer, and the D-BOX installer workarounds for Wine. |
 | `tools/` | The link map and helpers used by the installers, the schema generator and the field-database checker. |
-| `docs/` | Install guides, control window, updates, verification, architecture. |
+| `docs/` | Install guides, Motion Bridge Control, updates, verification, architecture. |
 | `release.json` | This release's version and the sha256 of every file (used by the update check). |
+
+## Uninstall
+
+- **Windows:** Settings → Apps → **Motion Bridge Control** → Uninstall (or the Start menu entry **Uninstall Motion Bridge Control**). It puts D-BOX's certificate files back, removes the SC Haptics plugin and the Star Citizen game definition from SimHub, the Start menu entries and the program folders. You choose whether your settings (effects, saved choices, your certificate, logs) are removed too. Python, the .NET SDK, OpenSSL, SimHub and D-BOX HaptiSync Center stay installed (other programs may use them). What it moved out of D-BOX's and SimHub's folders is kept in `%USERPROFILE%\sc_motion_uninstall_backup\`.
+- **Linux:** the menu entry **Star Citizen - Remove Motion Setup** (`python3 ~/sc_motion_clean.py apply`).
+
+## Reporting a bug
+
+In the setup program (any page) or Motion Bridge Control (Logs card), use **Report a problem** / **Collect logs**: one zip with every log (bridge, capture server, SimHub, the game's connector log, installer and verifier). The setup program also opens a new GitHub issue with your version and the failed step filled in; drag the zip onto it. Please don't send screenshots of logs. The zip can contain your Star Citizen handle and your PC's name; your home folder is written as `~`, and certificates and keys are never included. GitHub issues are public.
 
 ## Support
 

@@ -56,6 +56,7 @@ else:
 INSTALL_DIR = os.environ.get("SC_SCM_INSTALL_DIR", os.path.join(HOME, "sc-motion"))
 SETTINGS = {"autostart": True, "start_simhub": True, "check_updates": True, "mfd_source": "~/SC-Motion-MFD",
             "start_launcher": True, "wine_cleanup_on_close": False, "simhub_rig_check": True,
+            "start_gamelink": False,    # YawVR GameLink with the bridge (only when YawVR is installed)
             "local_telemetry": "ask"}   # ask | on | off: the game's local telemetry switches (scm_ltcheck)
 CAPTURE_RESTART_TEXT = (
     "Star Citizen is running and the capture server is up (pid %s). Restarting the capture server cuts the "
@@ -63,7 +64,18 @@ CAPTURE_RESTART_TEXT = (
     "of this game session (seen on 21 Nov).\n\nKeep capture server: only the bridge and the add-ons start "
     "again; the game stays connected (recommended).\nRestart everything: only if motion is already lost; "
     "then restart the game too.")
-LOGS_FOLDER = os.environ.get("SC_MOTION_LOGS_FOLDER") or os.path.join(REPO, "logs")   # Collect logs (Logs card)
+def _collect_folder():
+    """Collect logs output. Windows: %LOCALAPPDATA%\\sc-motion\\collected-logs, outside the program folder, so the
+    zips survive an uninstall (the uninstaller keeps logs unless asked). Linux: <bridge folder>/logs (git-ignored)."""
+    if os.environ.get("SC_MOTION_LOGS_FOLDER"):
+        return os.environ["SC_MOTION_LOGS_FOLDER"]
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(base, "sc-motion", "collected-logs")
+    return os.path.join(REPO, "logs")
+
+
+LOGS_FOLDER = _collect_folder()   # Collect logs (Logs card)
 LOGS_PREFIX = "sc-motion-logs_"
 LOGS_KEEP = 10              # collections kept in LOGS_FOLDER (older ones are removed)
 LOG_COPY_MAX = 10_000_000   # bytes per file; a bigger log is copied from its end
@@ -75,7 +87,10 @@ TASK_NAMES = {"start": "starting the motion pipeline", "stop": "stopping the mot
               "simhub": "starting SimHub", "simhub-restart": "ending the stuck SimHub and starting it again",
               "game": "starting the RSI Launcher", "repair": "repairing", "wine": "cleaning up Wine",
               "update-check": "checking for updates", "update": "updating", "mfd-install": "installing the MFD add-on",
-              "mfd-connect": "restarting the bridge for the MFD", "lt": "setting the local telemetry switches"}
+              "mfd-connect": "restarting the bridge for the MFD", "lt": "setting the local telemetry switches",
+              "yawvr-add": "adding the GameLink plugin for YawVR", "gamelink": "starting YawVR GameLink",
+              "connector-fetch": "getting the D-BOX connector from D-BOX's Motion Core download",
+              "7zip": "installing 7-Zip"}
 
 
 def load_settings(path=SETTINGS_PATH):
@@ -258,6 +273,7 @@ class Control:
         self.game_seen = False
         self.started_at = None            # when this window last started the bridge (stop notes are newer)
         self.answer_wait = ANSWER_WAIT
+        self.settings_path = SETTINGS_PATH
         self.st = {
             "pipeline": "idle",          # idle | starting | running | needs_decision | failed | stopped
             "pipeline_detail": "",
@@ -420,8 +436,8 @@ class Control:
     def watch_children(self):
         """Children that stopped by themselves are recorded once (error log)."""
         sc = self.sc
-        if self.st["pipeline"] != "running" or getattr(self, "_restarting", False):
-            return      # a bridge / MFD restart of our own is not a child that stopped by itself
+        if self.st["pipeline"] != "running" or getattr(self, "_restarting", False) or getattr(self, "_stopping", False):
+            return      # a bridge / MFD restart or a stop of our own is not a child that stopped by itself
         for key, name, log in (("bridge", "bridge", "bridge.log"), ("server", "capture server", "capture_server.log")):
             p = sc.STATE.get(key)
             if p is not None and p.poll() is not None and key not in self.child_warned:
@@ -601,6 +617,23 @@ class Control:
             self.st["cert"].update(check=rc, text=text, light=light, out=out)
         return rc
 
+    def connector_check(self):
+        """D-BOX connector version (sc_lmcert.py connector, read-only). -> (rc, text); rc None = not
+        checked (older certificate tool). Never blocks the start: a FAIL is shown as a warning."""
+        try:
+            rc, out = self.sc.run_lmcert("connector")
+        except Exception as e:  # noqa: BLE001
+            return None, "not checked (%s)" % e
+        if rc not in (0, 9, 10):
+            return None, "not checked"
+        last = out.splitlines()[-1] if out else ""
+        text = last.split(": ", 1)[1] if last.startswith("CONNECTOR ") and ": " in last else last
+        if rc == 10:
+            text = "NOT WORKING: " + text
+        with self.lock:
+            self.st["connector"] = {"check": rc, "text": text}
+        return rc, text
+
     def start_pipeline(self, override_cert=False, capture=None):
         """The start-up steps. An unexpected error in any step stops what was started (bridge,
         capture server, add-ons) and leaves the pipeline "failed", never "starting".
@@ -676,6 +709,9 @@ class Control:
         with self.lock:
             self.st["cert"]["override"] = not cert_ok
         self._step("certificate", "ok" if rc == 0 else "warn", self.st["cert"]["text"])
+        crc, ctext = self.connector_check()
+        if crc is not None:
+            self._step("connector", "ok" if crc == 0 else "warn", ctext)
         addons = sc.addon_commands()
         if callable(getattr(sc, "stop_leftovers", None)):
             # this window holds the pipeline lock, so these really are leftovers (their owner has exited)
@@ -761,14 +797,14 @@ class Control:
         if addons:
             self._step("add-ons", "ok", "started: %s" % ", ".join(n for n, _ in addons))
         self._set(pipeline="running", pipeline_detail="")
-        if not os.path.exists(sc.HAPTICS_DLL):
-            self._step("SC Haptics plugin", "warn", "not installed in SimHub; motion works, shaker effects will not")
         simhub_out = True
         if hasattr(sc, "motion_outputs"):
             try:
                 simhub_out = "simhub" in sc.motion_outputs()[0]
             except Exception:  # noqa: BLE001
                 simhub_out = True
+        if simhub_out and not os.path.exists(sc.HAPTICS_DLL):     # YawVR only: SimHub's plugin is not used
+            self._step("SC Haptics plugin", "warn", "not installed in SimHub; motion works, shaker effects will not")
         if not simhub_out:
             self._step("SimHub", "ok", "not one of your motion outputs (YawVR only); not started")
         elif self.settings.get("start_simhub", True):
@@ -779,10 +815,22 @@ class Control:
             else:
                 self._step("SimHub", "ok", "already running; not starting another one")
                 self.active_game_check()
+        if self.settings.get("start_gamelink", False) and "yawvr" in self.installed_outputs():
+            self.start_gamelink()       # after the self-test: it listens on the YawVR tap port itself
         return True
 
+    def _cleanup_quietly(self, why):
+        """Stop the pipeline on purpose: the child watcher must not report the stopped bridge as a crash (VM test
+        2026-12-02: Repair showed "WARNING: the bridge has stopped (exit code 1)")."""
+        self._stopping = True
+        try:
+            self.sc.cleanup()
+            self._set(pipeline="stopped", pipeline_detail=why)
+        finally:
+            self._stopping = False
+
     def stop_pipeline(self, why="stopped from the window"):
-        self.sc.cleanup()
+        self._cleanup_quietly(why)
         self._set(pipeline="stopped", pipeline_detail=why, steps=[], selftest=None)
         self.say("bridge and capture server stopped (%s); SimHub left running" % why)
 
@@ -813,16 +861,39 @@ class Control:
             sc.stop_pid(brg.pid, "bridge")
 
     # ---- SimHub
-    def active_game_check(self):
+    def _active_game_result(self):
+        """-> (status, text) of SimHub's active game (reads SimHub's log; quick)."""
         active = self.sc.simhub_active_game()
         if active is None:
-            self._step("SimHub game", "warn", "could not read SimHub's active game; make sure Star Citizen is selected in SimHub")
-        elif self.sc.SIMDEF_UUID not in active:
-            self._step("SimHub game", "warn", "SimHub's active game is %s, not Star Citizen: select Star Citizen in "
-                                              "SimHub's game list, or the rig gets nothing" % active)
+            return "warn", "could not read SimHub's active game; make sure Star Citizen is selected in SimHub"
+        if self.sc.SIMDEF_UUID not in active:
+            return "warn", ("SimHub's active game is %s, not Star Citizen: select Star Citizen in SimHub's game "
+                            "list, or the rig gets nothing" % active)
+        return "ok", "Star Citizen"
+
+    def active_game_check(self):
+        status, text = self._active_game_result()
+        self._step("SimHub game", status, text)
+        if status == "warn" and "not Star Citizen" in text:
             self.say("SimHub's active game is not Star Citizen")
-        else:
-            self._step("SimHub game", "ok", "Star Citizen")
+
+    def simhub_game_needs_recheck(self, snap=None):
+        """The SimHub card re-checks the active game while this is True: the check ran, it was not
+        Star Citizen, and SimHub runs (VM run 2026-12-01: a fresh SimHub starts with its last game and the
+        warning never went away after Star Citizen was selected)."""
+        snap = snap or self.snapshot()
+        step = [st for n, st, _t in snap.get("steps", []) if n == "SimHub game"]
+        return bool(step) and step[-1] != "ok" and (snap.get("simhub") or {}).get("state") == "running"
+
+    def recheck_simhub_game(self):
+        """Read SimHub's active game again. Writes to the activity log only when the answer changed.
+        -> the new status."""
+        status, text = self._active_game_result()
+        with self.lock:
+            old = [s for s in self.st["steps"] if s[0] == "SimHub game"]
+        if not old or old[-1][1:] != (status, text):
+            self._step("SimHub game", status, text)
+        return status
 
     def start_simhub(self, settle=5.0):
         sc = self.sc
@@ -1026,8 +1097,7 @@ class Control:
             return False
         was = self.st["pipeline"] in ("running", "needs_decision", "failed")
         if was:
-            self.sc.cleanup()
-            self._set(pipeline="stopped", pipeline_detail="stopped for the repair")
+            self._cleanup_quietly("stopped for the repair")
         rc, out = self.sc.run_lmcert("repair")
         self.say("repair (sc_lmcert exit %s):" % rc)
         for line in (out or "").splitlines()[-25:]:
@@ -1036,6 +1106,59 @@ class Control:
         ok = rc == 0 and rc2 in (0, 9)
         self._set(repair={"rc": rc, "check": rc2, "ok": ok, "text": out or ""})
         self.say("repair %s; certificate check: %s" % ("done" if ok else "DID NOT FIX IT", self.st["cert"]["text"]))
+        if was:
+            self.start_pipeline()
+        return ok
+
+    # ---- D-BOX connector for a PC without a working one (0.3.1)
+    SEVENZIP_LINUX = "sudo pacman -S --needed 7zip   (Debian/Ubuntu: sudo apt install 7zip)"
+    SEVENZIP_WINGET = ["winget", "install", "-e", "--id", "7zip.7zip", "--accept-source-agreements",
+                       "--accept-package-agreements"]
+
+    def find_7z(self):
+        try:
+            import scm_common
+            return scm_common.find_7z()
+        except Exception:  # noqa: BLE001
+            import shutil as _sh
+            return _sh.which("7z") or _sh.which("7zz") or _sh.which("7za")
+
+    def install_7zip(self):
+        """Windows: winget install 7-Zip (the window asked first). Linux: never sudo, the window shows the command."""
+        if PLATFORM != "windows":
+            self.say("7-Zip: install it with: " + self.SEVENZIP_LINUX)
+            return False
+        try:
+            r = subprocess.run(self.SEVENZIP_WINGET, capture_output=True, text=True, timeout=900)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            self.say("7-Zip not installed (%s): run %s yourself" % (e, " ".join(self.SEVENZIP_WINGET[:5])))
+            return False
+        ok = bool(self.find_7z())
+        self.say("7-Zip %s (winget exit %s)" % ("installed" if ok else "NOT found after winget", r.returncode))
+        return ok
+
+    def fetch_connector(self):
+        """sc_lmcert connector fetch: D-BOX's own Motion Core 11.6.0 (504 MB) -> connector 1.0.0.20036 (checked),
+        backup first. Game closed; motion is stopped for it and started again afterwards."""
+        if self.sc.scan(self.sc.GAME_EXE):
+            self.say("connector download refused: close Star Citizen first")
+            return False
+        if not self.find_7z():
+            self.say("connector download needs 7-Zip: " + (self.SEVENZIP_LINUX if PLATFORM != "windows"
+                                                         else " ".join(self.SEVENZIP_WINGET[:5])))
+            return False
+        was = self.st["pipeline"] in ("running", "needs_decision", "failed")
+        if was:
+            self._cleanup_quietly("stopped for the connector download")
+        try:
+            rc, out = self.sc.run_lmcert("connector", "fetch", timeout=3600)
+        except TypeError:          # an older start module without extra arguments
+            rc, out = None, "this version of the start module cannot run connector fetch"
+        for line in (out or "").splitlines()[-15:]:
+            self.say("  " + line)
+        self.connector_check()
+        ok = rc == 0
+        self.say("connector from D-BOX's Motion Core: %s" % ("installed" if ok else "NOT installed (exit %s)" % rc))
         if was:
             self.start_pipeline()
         return ok
@@ -1076,6 +1199,88 @@ class Control:
                     out.append(f)
         return out
 
+    DBOX_SERVICES = ("DboxHaptiSyncApi", "DboxMotionEngine", "DboxMotionPlayerMonitor")
+    DBOX_PMG_KEY = r"SOFTWARE\D-BOX\PMG\StarCitizen"
+
+    def _dbox_dirs(self):
+        """D-BOX's LiveMotion folders the game uses: [(label, folder)] that exist."""
+        if self.platform == "windows":
+            pd = os.environ.get("ProgramData") or os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+        else:
+            pd = os.path.join(getattr(self.sc, "GAME_PREFIX", "") or "", "drive_c", "ProgramData")
+        lm = os.path.join(pd, "D-BOX", "Gaming", "LiveMotion")
+        return [(n, os.path.join(lm, n)) for n in ("LiveMotionConnector", "StarCitizen")
+                if os.path.isdir(os.path.join(lm, n))]
+
+    def _dbox_text(self):
+        """CN-12: what the connector side looks like, for dbox.txt in Collect logs: every file in D-BOX's
+        LiveMotion folders (size, time, short sha256; never a certificate's content), the connector verdict,
+        and on Windows the PMG registry key and the D-BOX services' states."""
+        import hashlib
+        lines = ["D-BOX side, %s" % time.strftime("%Y-%m-%d %H:%M:%S"), "", "connector: %s" % self._connector_summary()]
+        dirs = self._dbox_dirs()
+        if not dirs:
+            lines.append("no D-BOX LiveMotion folder found")
+        for lab, d in dirs:
+            lines += ["", "%s  (%s)" % (lab, d)]
+            try:
+                names = sorted(os.listdir(d))
+            except OSError as e:
+                lines.append("  cannot list: %s" % e)
+                continue
+            for n in names:
+                p = os.path.join(d, n)
+                if not os.path.isfile(p):
+                    lines.append("  %-40s <folder>" % n)
+                    continue
+                try:
+                    h = hashlib.sha256()
+                    with open(p, "rb") as f:
+                        for chunk in iter(lambda: f.read(1 << 20), b""):
+                            h.update(chunk)
+                    lines.append("  %-40s %10d  %s  sha256 %s" % (n, os.path.getsize(p), time.strftime(
+                        "%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(p))), h.hexdigest()[:16]))
+                except OSError as e:
+                    lines.append("  %-40s unreadable (%s)" % (n, e))
+        if self.platform == "windows":
+            lines += ["", "registry HKLM\\%s:" % self.DBOX_PMG_KEY]
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.DBOX_PMG_KEY) as k:
+                    i = 0
+                    while True:
+                        try:
+                            name, val, _t = winreg.EnumValue(k, i)
+                        except OSError:
+                            break
+                        lines.append("  %s = %r" % (name or "(default)", val))
+                        i += 1
+                    j = 0
+                    while True:
+                        try:
+                            lines.append("  [subkey] %s" % winreg.EnumKey(k, j))
+                        except OSError:
+                            break
+                        j += 1
+            except (ImportError, OSError) as e:
+                lines.append("  not present (%s)" % e)
+            lines += ["", "D-BOX services (sc.exe):"]
+            for svc in self.DBOX_SERVICES:
+                state = start = "?"
+                try:
+                    q = subprocess.run(["sc.exe", "query", svc], capture_output=True, text=True, timeout=10,
+                                       stdin=subprocess.DEVNULL)
+                    c = subprocess.run(["sc.exe", "qc", svc], capture_output=True, text=True, timeout=10,
+                                       stdin=subprocess.DEVNULL)
+                    m = re.search(r"STATE\s*:\s*\d+\s+(\w+)", q.stdout)
+                    state = m.group(1) if m else ("not installed" if q.returncode == 1060 else "unknown (rc %d)" % q.returncode)
+                    m = re.search(r"START_TYPE\s*:\s*\d+\s+(\w+)", c.stdout)
+                    start = m.group(1) if m else "?"
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    state = "not checked (%s)" % e
+                lines.append("  %-26s %-14s start %s" % (svc, state, start))
+        return "\n".join(lines) + "\n"
+
     def log_files_to_collect(self):
         """-> [(subfolder, path)] of every log worth sending with a bug report (existing files only)."""
         sc = self.sc
@@ -1110,6 +1315,15 @@ class Control:
             ch = os.path.basename(folder)
             for n in ("LiveMotionConnector.log", "Game.log"):
                 add("game/" + ch, os.path.join(folder, n))
+        for sub, path in self._yawvr_log_files():
+            add(sub, path)
+        for lab, d in self._dbox_dirs():           # CN-12: the connector's own logs in D-BOX's folders
+            try:
+                for n in sorted(os.listdir(d)):
+                    if n.lower().endswith(".log"):
+                        add("dbox/" + lab, os.path.join(d, n))
+            except OSError:
+                pass
         if self.profile is not None and hasattr(self.profile, "log_sources"):
             try:
                 for _lab, path in self.profile.log_sources():
@@ -1123,6 +1337,163 @@ class Control:
                 seen.add(key)
                 out.append((sub, path))
         return out
+
+    def set_setting(self, key, value):
+        """Change one setting and save control.json (Settings menu and the start-up check boxes)."""
+        self.settings[key] = value
+        try:
+            save_settings(self.settings, self.settings_path)
+        except OSError as e:
+            self.say("settings not saved (%s)" % e)
+
+    def installed_outputs(self):
+        """Installed motion outputs (["simhub"], ["yawvr"] or both); ["simhub"] when unknown."""
+        try:
+            if SCRIPTS not in sys.path:
+                sys.path.insert(0, SCRIPTS)
+            import scm_output as O
+            return O.installed()
+        except Exception:  # noqa: BLE001
+            return ["simhub"]
+
+    def _yawvr_module(self):
+        for d in (SCRIPTS, COMMON):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+        import scm_yawvr as YV
+        return YV
+
+    def add_yawvr(self):
+        """Motion output card "Add GameLink Plugin for YawVR" (0.3.1): YawVR next to SimHub without the
+        setup program (scm_yawvr.add_output). The active output stays as it is."""
+        try:
+            YV = self._yawvr_module()
+        except Exception as e:  # noqa: BLE001
+            self.say("GameLink plugin for YawVR not added: %s" % e)
+            return False
+        ok, text = YV.add_output(scan=self.sc.scan, say=self.say)
+        self.say(("GameLink plugin for YawVR added: " if ok else "GameLink plugin for YawVR NOT added: ") + text)
+        return ok
+
+    def start_gamelink(self):
+        try:
+            YV = self._yawvr_module()
+            cfg = YV.O._load_json(YV.O.config_file()) or {}
+            gl_dir, api_dir, _h, _c, problem = YV.find_gamelink(cfg.get("gamelink_dir"))
+        except Exception as e:  # noqa: BLE001
+            self._step("GameLink", "warn", "not started (%s)" % e)
+            return False
+        if not gl_dir:
+            self._step("GameLink", "warn", "not started: " + problem)
+            return False
+        for attempt in (1, 2):
+            t0 = time.time()
+            ok, text = YV.start_gamelink(gl_dir, api_dir, scan=self.sc.scan)
+            if not ok or text == "already running":
+                self._step("GameLink", "ok" if ok else "warn", text)
+                return ok
+            up, why = self._gamelink_stays_up(YV, gl_dir, api_dir, t0)
+            if up:
+                self._step("GameLink", "ok", text + ("" if attempt == 1 else " (second try)"))
+                return True
+            if YV.gamelink_running(gl_dir, api_dir, self.sc.scan):     # error box open: a second start does nothing
+                self._step("GameLink", "warn", "%s: close GameLink's error box and start GameLink again (known GameLink "
+                                               "start-up hiccup)" % why)
+                return False
+            self.say("GameLink: %s%s" % (why, "; starting it once more" if attempt == 1 else ""))
+        self._step("GameLink", "warn", "%s twice: start it yourself (Steam), restart it if the \"Main Dispatcher\" box "
+                                       "shows; crashlog.txt is in GameLink's folder" % why)
+        return False
+
+    GAMELINK_APPEAR = 45.0      # s for Steam to start GameLink
+    GAMELINK_SETTLE = 12.0      # s it must keep running (GL-1: GameLink's own start-up crash came 5 s after start)
+
+    def _gamelink_stays_up(self, YV, gl_dir, api_dir, t0, sleep=time.sleep):
+        """After a start: did GameLink appear, and is it still running GAMELINK_SETTLE s later? A crashlog.txt written
+        since t0 is GameLink's own start-up exception (VM test 2026-12-02, 14:53:23). -> (ok, why)."""
+        scan = self.sc.scan
+        end = t0 + self.GAMELINK_APPEAR
+        while time.time() < end and not YV.gamelink_running(gl_dir, api_dir, scan):
+            sleep(1.0)
+        if not YV.gamelink_running(gl_dir, api_dir, scan):
+            return False, "did not appear within %d s" % self.GAMELINK_APPEAR
+        end = time.time() + self.GAMELINK_SETTLE
+        while time.time() < end:
+            sleep(1.0)
+            if not YV.gamelink_running(gl_dir, api_dir, scan):
+                break
+        crash = [p for p in (os.path.join(gl_dir, "crashlog.txt"), os.path.join(api_dir or gl_dir, "crashlog.txt"))
+                 if os.path.isfile(p) and os.path.getmtime(p) >= t0 - 1]
+        if not YV.gamelink_running(gl_dir, api_dir, scan):
+            return False, "closed right after it started" + (" (it wrote %s)" % crash[0] if crash else "")
+        if crash:
+            return False, "wrote %s while starting (GameLink's start-up error box may be open)" % crash[0]
+        return True, ""
+
+    def _yawvr(self):
+        """-> (O, YV, installed outputs) or None when YawVR is not installed / the modules are missing."""
+        try:
+            for d in (os.path.join(REPO, "scripts"), os.path.join(REPO, "setup", "common")):
+                if d not in sys.path:
+                    sys.path.insert(0, d)
+            import scm_output as O
+            inst = O.installed()
+            if "yawvr" not in inst:
+                return None
+            import scm_yawvr as YV
+            return O, YV, inst
+        except Exception:  # noqa: BLE001  an older or partial install: no YawVR part
+            return None
+
+    def _yawvr_log_files(self):
+        """YawVR GameLink (only when installed; SimHub / YawVR parity, session 67): GameLink's own logs
+        (crashlog.txt, *.log at the top of its folders), the plugin's install record, the active output and the
+        YawVR tap file. -> [(subfolder, path)]."""
+        y = self._yawvr()
+        if y is None:
+            return []
+        O, YV, _inst = y
+        out = [("yawvr", os.path.join(O.config_dir(), YV.RECORD)), ("yawvr", O.active_file())]
+        try:
+            out.append(("yawvr", YV._tap_path()))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            cfg = O._load_json(O.config_file()) or {}
+            gl_dir, api_dir, _h, _c, _p = YV.find_gamelink(cfg.get("gamelink_dir"))
+        except Exception:  # noqa: BLE001
+            gl_dir = api_dir = None
+        for d in [x for x in (gl_dir, api_dir) if x]:
+            try:
+                names = sorted(os.listdir(d))
+            except OSError:
+                continue
+            for n in names:
+                low = n.lower()
+                if low.startswith("crashlog") or low.endswith(".log"):
+                    out.append(("yawvr/gamelink", os.path.join(d, n)))
+        return out
+
+    def _yawvr_summary(self):
+        y = self._yawvr()
+        if y is None:
+            return "not installed"
+        O, YV, inst = y
+        try:
+            act, _why = O.read_active(default=inst[0])
+        except Exception:  # noqa: BLE001
+            act = "?"
+        try:
+            rec = YV._record()
+        except Exception:  # noqa: BLE001
+            rec = {}
+        try:
+            cfg = O._load_json(O.config_file()) or {}
+            gl = YV.find_gamelink(cfg.get("gamelink_dir"))[0]
+        except Exception:  # noqa: BLE001
+            gl = None
+        return "installed; active output %s; plugin %s (%s); GameLink %s" % (
+            act, rec.get("version", "not installed"), rec.get("installed", "-"), gl or "not found")
 
     def _version_text(self):
         try:
@@ -1142,6 +1513,13 @@ class Control:
                 pass
         return "unknown"
 
+    def _connector_summary(self):
+        c = self.st.get("connector") if isinstance(self.st, dict) else None
+        if not c:
+            rc, text = self.connector_check()
+            return text if rc is not None else "not checked"
+        return c.get("text", "not checked")
+
     def _summary_text(self, copied, skipped):
         s = self.snapshot()
         owner = None
@@ -1159,9 +1537,11 @@ class Control:
                  "held by:   %s" % (self.owner_text(owner) if owner else "nobody"),
                  "bridge:    %s (%s)" % (s["bridge"]["light"], s["bridge"]["text"]),
                  "certs:     %s; TLS self-test %s" % (s["cert"]["text"], s["cert"].get("selftest")),
+                 "connector: %s" % self._connector_summary(),
                  "simhub:    %s (%s)" % (s["simhub"]["light"], s["simhub"]["text"]),
                  "game:      %s (%s)" % (s["game"]["light"], s["game"]["text"]),
                  "add-ons:   %s" % (", ".join("%s %s" % (n, "running" if a else "stopped") for n, a in s["addons"]) or "none"),
+                 "yawvr:     %s" % self._yawvr_summary(),
                  "", "start-up steps:"]
         lines += ["  %-6s %s: %s" % (st, n, t) for n, st, t in s["steps"]] or ["  (none)"]
         lines += ["", "files (%d):" % len(copied)] + ["  %s  <- %s%s" % (rel, src, note) for rel, src, note in copied]
@@ -1177,13 +1557,18 @@ class Control:
         "errors/       the project's error and crash logs (newest 20)\n"
         "verify/       the newest verifier reports\n"
         "simhub/       SimHub's own log (SimHub.txt)\n"
-        "game/         the game's LiveMotionConnector.log and Game.log (per game channel), sc-launch.log (Linux)\n\n"
+        "game/         the game's LiveMotionConnector.log and Game.log (per game channel), sc-launch.log (Linux)\n"
+        "yawvr/        only with YawVR installed: the plugin's install record, the active motion output, the YawVR tap file;\n"
+        "              yawvr/gamelink/ GameLink's own crashlog.txt and *.log\n"
+        "dbox/         the D-BOX connector's own logs (LiveMotion folders)\n"
+        "dbox.txt      D-BOX's LiveMotion files (size, date, short sha256), the connector version, and on Windows\n"
+        "              the D-BOX registry key and service states\n\n"
         "Before you share: these files can contain your user name (in folder paths), your Star Citizen handle\n"
         "(Game.log) and your PC's name. Certificates and keys are never collected. Logs bigger than 10 MB are\n"
         "copied from their end.\n")
 
     def collect_logs(self, dest=None):
-        """Copy every log (log_files_to_collect) into <bridge folder>/logs/sc-motion-logs_<time>/ and zip it next to it.
+        """Copy every log (log_files_to_collect) into LOGS_FOLDER/sc-motion-logs_<time>/ and zip it next to it.
         -> {"folder", "zip" (or None), "files": n, "skipped": [(path, why)]}. Keeps the newest LOGS_KEEP collections."""
         dest = dest or LOGS_FOLDER
         stamp = time.strftime("%Y-%m-%d_%H%M%S")
@@ -1224,6 +1609,11 @@ class Control:
             f.write(self.README_TEXT)
         with open(os.path.join(folder, "summary.txt"), "w", encoding="utf-8") as f:
             f.write(self._summary_text(copied, skipped))
+        try:
+            with open(os.path.join(folder, "dbox.txt"), "w", encoding="utf-8") as f:
+                f.write(self._dbox_text())
+        except Exception as e:  # noqa: BLE001  never costs the rest of the collection
+            skipped.append(("dbox.txt", str(e)))
         try:
             zpath = shutil.make_archive(folder, "zip", root_dir=dest, base_dir=os.path.basename(folder))
         except (OSError, ValueError) as e:
@@ -1373,6 +1763,102 @@ class Control:
         self.say("MFD started again (motion, SimHub and the bridge are not touched)")
         return True
 
+    # ---- MFD2 (the Rust MFD, add-on "mfd2"): its own card next to the MFD 0.4 card
+    MFD2 = "mfd2"
+
+    def mfd2_info(self):
+        """-> {"installed": bool, "version", "dir", "configurator": [argv] or None, "binary": path or None}.
+        MFD2 ships native programs per platform under bin/<platform>/."""
+        if COMMON not in sys.path:
+            sys.path.append(COMMON)
+        try:
+            import scm_addons
+            st = scm_addons.installed().get(self.MFD2)
+        except Exception:  # noqa: BLE001
+            st = None
+        if not st:
+            return {"installed": False}
+        d = scm_addons.version_dir(self.MFD2, st["current"])
+        plat, ext = ("windows-x86_64", ".exe") if os.name == "nt" else ("linux-x86_64", "")
+        conf = os.path.join(d, "bin", plat, "sc-mfd2-config" + ext)
+        run = os.path.join(d, "bin", plat, "sc-mfd2" + ext)
+        return {"installed": True, "version": st["current"], "dir": d,
+                "configurator": [conf] if os.path.isfile(conf) else None,
+                "binary": run if os.path.isfile(run) else None}
+
+    def open_mfd2_configurator(self):
+        """Start MFD2's configurator (a normal window). Saving in it applies to a running MFD2 within a
+        second: layouts, keys, looks, functions, profiles. Screens, decks, ports and key output need
+        Restart MFD2."""
+        info = self.mfd2_info()
+        if not info.get("configurator"):
+            self.say("MFD2 is not installed (or its sc-mfd2-config is missing)")
+            return False
+        kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        try:
+            subprocess.Popen(info["configurator"], cwd=info["dir"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL, **kw)
+        except OSError as e:
+            self.say("could not start the MFD2 configurator (%s)" % e)
+            return False
+        self.say("MFD2 configurator started (MFD2 %s); saved changes show on the running MFD2 within a second"
+                 % info["version"])
+        return True
+
+    def remove_old_mfd(self):
+        """MFD2 replaces MFD 0.4: stop the old MFD if this window started it and remove the add-on
+        (its own remove step runs; its settings are kept). Only while MFD2 is installed."""
+        if not self.mfd2_info().get("installed"):
+            self.say("Remove old MFD: MFD2 is not installed; the old MFD stays")
+            return False
+        if COMMON not in sys.path:
+            sys.path.append(COMMON)
+        import scm_addons
+        if "mfd" not in scm_addons.installed():
+            self.say("the old MFD 0.4 is not installed")
+            return False
+        proc, running = self.addon_process("mfd")
+        if running:
+            self.sc.stop_pid(proc.pid, "add-on mfd")
+            try:
+                proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+        self.sc.STATE["addons"] = [a for a in self.sc.STATE.get("addons", []) if a[1] != "mfd"]
+        lines = []
+        rc = scm_addons.cmd_remove("mfd", ["--yes"], say=lines.append)
+        for ln in lines:
+            self.say(ln.strip())
+        return rc == 0
+
+    def addon_process(self, name):
+        """The add-on process this window started -> (proc or None, running)."""
+        for proc, n, _log in self.sc.STATE.get("addons", []):
+            if n == name:
+                return proc, proc.poll() is None
+        return None, False
+
+    def mfd2_restart(self):
+        """Restart MFD2 without touching motion, SimHub or the bridge: a running MFD2 is stopped and
+        started again (MFD2 has no restart-in-place signal; its virtual keyboard is made again);
+        a stopped one is started again while motion runs. -> True when something was done."""
+        _proc, running = self.addon_process(self.MFD2)
+        if not running and self.st["pipeline"] != "running":
+            self.say("Restart MFD2: motion is not running; MFD2 starts with it (it gets its game data from the bridge)")
+            return False
+        if not running:
+            cmds = [c for c in self.sc.addon_commands() if c[0] == self.MFD2]
+            left = self.sc.addon_leftovers(cmds) if cmds else []
+            if left:
+                self.say("Restart MFD2: an MFD2 is already running outside this window (pid %s); stop it first"
+                         % ", ".join(str(pid) for pid, _n in left))
+                return False
+        if not self._addon_restart_process(self.MFD2):
+            self.say("Restart MFD2: MFD2 is not set up to start with the bridge (its tap file is missing)")
+            return False
+        self.say("MFD2 started again (motion, SimHub and the bridge are not touched)")
+        return True
+
     # ---- after an MFD install / update: bring it up without a manual Stop / Start
     def _tap_ports(self):
         """{add-on name: tuple of tap ports} of the installed add-ons (what a bridge started now would send to)."""
@@ -1406,23 +1892,29 @@ class Control:
 
     def _mfd_restart_process(self):
         """Stop the running MFD process and start it again (new program files; same tap, motion untouched)."""
+        ok = self._addon_restart_process("mfd")
+        if ok:
+            self.say("MFD started with its new version (motion, SimHub and the bridge are not touched)")
+        return ok
+
+    def _addon_restart_process(self, name):
+        """Stop the add-on's process (if running) and start it again from its tap file; motion untouched."""
         sc = self.sc
         self._restarting = True
         try:
-            old = [a for a in sc.STATE.get("addons", []) if a[1] == "mfd"]
-            sc.STATE["addons"] = [a for a in sc.STATE.get("addons", []) if a[1] != "mfd"]
+            old = [a for a in sc.STATE.get("addons", []) if a[1] == name]
+            sc.STATE["addons"] = [a for a in sc.STATE.get("addons", []) if a[1] != name]
             for proc, _name, _log in old:
                 if proc.poll() is None:
-                    sc.stop_pid(proc.pid, "add-on mfd")
+                    sc.stop_pid(proc.pid, "add-on %s" % name)
                     try:
                         proc.wait(timeout=5)
                     except Exception:  # noqa: BLE001
                         pass
-            cmds = [c for c in sc.addon_commands() if c[0] == "mfd"]
+            cmds = [c for c in sc.addon_commands() if c[0] == name]
             if cmds:
                 sc.start_addons(cmds)
-                self.addons_warned.discard("mfd")
-                self.say("MFD started with its new version (motion, SimHub and the bridge are not touched)")
+                self.addons_warned.discard(name)
             return bool(cmds)
         finally:
             self._restarting = False
@@ -1606,6 +2098,9 @@ class Control:
                     self.report_problem(text)
             else:
                 self.say("update check %s: up to date (%s)" % (r["title"], r["current"]))
+            if r.get("setup_needed"):
+                self.say("%s %s is out: it comes with a new setup program (Updates card: Get the new setup program)"
+                         % (r["title"], r["setup_needed"].get("version")))
         return recs
 
     def apply_updates(self, ids, motion_confirmed=False):

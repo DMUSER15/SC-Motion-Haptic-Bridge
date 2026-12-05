@@ -40,11 +40,16 @@ Close GameLink and SimHub, then run the installer's apply. It asks for the motio
 | choose and install | `python3 setup/linux/sc_motion_install.py apply --outputs both` | `py -3 setup\windows\sc_install_win.py apply --outputs both` |
 | change the choice later | `... outputs simhub\|yawvr\|both`, then `apply` | same |
 | ask again | `apply --select` | `apply --select` |
+| **0.3.1: after an update, no setup program** | control window → Motion output → **Add GameLink Plugin for YawVR** | same |
 
-The YawVR steps (Linux 11–13, Windows 14–16) do three things:
+The button (0.3.1) runs the same three steps for an install that has only SimHub and adds YawVR next to it; the
+active output stays SimHub until you switch. Tick "Start with the bridge: YawVR GameLink" on the Motion bridge card
+to have GameLink start after the bridge self-test (through Steam).
+
+The YawVR steps (Linux 11–13, Windows 15–17) do three things:
 - They find GameLink. The installer looks at env `SC_GAMELINK_DIR`, then the saved folder, then every Steam library. GameLink's folder must hold `YawGLAPI.dll`.
 - They build the plugin and copy `ScMotionYawVR.dll` into GameLink's `Gameplugins` folder. An older copy goes to `~/sc_yawvr/backup`.
-- They write the tap file `taps.d/motion/yawvr.json` (`{"name": "yawvr", "port": 61705, "motion": true}`) and the active output (`motion_output.json`). Motion taps sit in the `motion` subfolder because versions without the YawVR output (the releases, 0.2.3-alpha and older) read only `taps.d/*.json` and do not know `"motion"`: going back to such a version would otherwise send motion to YawVR **and** SimHub. 0.2.2-alpha.yawvr.1 / .2 wrote the file to `taps.d/yawvr.json`; it still works there, and the launcher (before every bridge start), every update / rollback and the installer's `apply` move it.
+- They write the tap file `taps.d/motion/yawvr.json` (`{"name": "yawvr", "port": 61705, "motion": true}`; if 61705 is taken, the first free port from 61720, which you then set in GameLink's plugin settings too) and the active output (`motion_output.json`). Motion taps sit in the `motion` subfolder because versions without the YawVR output (the releases, 0.2.3-alpha and older) read only `taps.d/*.json` and do not know `"motion"`: going back to such a version would otherwise send motion to YawVR **and** SimHub. 0.2.2-alpha.yawvr.1 / .2 wrote the file to `taps.d/yawvr.json`; it still works there, and the launcher (before every bridge start), every update / rollback and the installer's `apply` move it.
 
 Removing YawVR from the choice and running apply renames the tap file aside. The DLL stays in GameLink, but it gets no telemetry.
 
@@ -91,7 +96,16 @@ The plugin starts nothing itself: it has no Steam id and no process name.
 | 8–11 | VelForward, VelLateral, VelUp, Speed | m/s |
 | 12–18 | Active, Gain, Landed, Gear, EnginesOn, Vtol, Connected | state values (0..1) |
 | 19–20 | VibAmp, VibFreq | 0..100 and Hz: the strongest SC Haptics effect right now |
-| 21… | fx_guns, fx_boost, … | each SC Haptics effect, 0..100 (from effects.json) |
+| 21 | Class | plugin 0.2: motion class: 1 Small, 2 Medium, 3 Large, 4 Gravlev, 5 Ground, 6 OnFoot (0.2.1), 7–9 Ship1–Ship3 (0.2.2, overrides only); 0 only for a vehicle you set to None |
+| 22 | ClassGain | 0..1, how far the current class has faded in |
+| 23–29 | Small_YawRate, Small_YawDelta, Small_PitchRate, Small_RollRate, Small_Surge, Small_Sway, Small_Heave | the motion values while in a **small ship** (size 1–2), else 0 |
+| 30–36 | Medium_… (same seven) | **medium ships** (size 3–4) |
+| 37–43 | Large_… | **large ships** (size 5–6) |
+| 44–50 | Gravlev_… | **gravlev** vehicles (Dragonfly, Nox, …) |
+| 51–57 | Ground_… | **ground vehicles** (Ursa, Cyclone, ROC, …): data mapping not checked on a drive yet |
+| 58–64 | OnFoot_… | 0.2.1: **on foot and power suits** (SimHub's On Foot profile); on foot the seat gate keeps them at 0 |
+| 65–85 | Ship1_…, Ship2_…, Ship3_… | 0.2.2: **own-ship slots** (SimHub's per-ship profiles): only a ship you put in a slot with an override (`AEGS_Gladius=Ship1`) uses them; gain "Own ships gain %" |
+| 86… | fx_guns, fx_boost, … | each SC Haptics effect, 0..100 (from effects.json). **Plugin 0.1 had these from 21, 0.2.1 from 65**: a profile row you made on an fx_ input needs its input picked again |
 
 The motion values follow the bridge's rules:
 - The seat gate: only in a pilot seat, with a 0.5 s fade in and out.
@@ -100,14 +114,106 @@ The motion values follow the bridge's rules:
 
 Vibration uses the same effects engine and `effects.json` as the SC Haptics SimHub plugin. The YawVR plugin reloads that file when it changes.
 
+### Single profile (default) and multiple profiles (opt-in), plugin 0.3.0
+**One profile is the default.** The plain inputs (YawRate, PitchRate, RollRate, YawDelta, Heading, Surge, Sway, Heave)
+carry the motion for every vehicle, exactly as plugin 0.1, and GameLink's default profile uses them (0.1's rows,
+table below). Every class input (`Small_…` to `Ship3_…`) is 0. The input **Class** still shows the vehicle's class
+(1 Small, 2 Medium, 3 Large, 4 Gravlev, 5 Ground, 6 On Foot, 7–9 own ships), so the class mapping can be checked in
+the Input Monitor without anything moving differently.
+
+**Multiple profiles (one set of rows per class) are an UNTESTED opt-in.** Motion Bridge Control → Motion output card →
+**Use multiple profiles…**: it shows this warning and needs a typed `YES`:
+> Each class moves the seat with its **own** rows. Settings copied or tuned for one class may not suit another: a
+> class can give **unexpected motion that may be quite intense** (a large ship's rows on a small, agile ship, a
+> crash, a gravlev vehicle). Test every class first with the Emulator or an empty seat, gains low, E-stop in reach.
+
+Then the class inputs carry the motion and the plain inputs are **0**, so one profile never moves the seat twice: a
+single-profile GameLink profile keeps the seat still, and you need a per-class profile (Motion profiles card →
+Create GameLink profile from your own, or the starting per-class profile the opt-in writes to
+`~/sc-motion-profiles/gamelink/`). The plugin reads the choice every second; a switch fades over 0.5 s.
+
+**Back to a single profile** (same card) rolls back at any time: the plain inputs carry motion again, every class
+input is 0, and the single starting profile is written to `~/sc-motion-profiles/gamelink/` for GameLink's import
+(GameLink's own reset-to-default gives the same rows). Your profiles in GameLink are not touched.
+
+The choice is the file `yawvr_profiles.json` in the `sc_haptics` folder of your home (next to `effects.json`).
+Multiple profiles only with `"multiple_profiles": true` **and** `"accepted": "YES"`; no file, an unreadable file
+or anything else = single profile. Command line:
+`python3 setup/common/scm_yawvr.py profiles status|single|multiple` (Windows: `py -3 setup\common\scm_yawvr.py …`
+in the bridge folder).
+
+### Test report (what did and did not work)
+Motion output card → **YawVR test report…**: twelve checks (Y01–Y12: plugin loads, Connected / Active, single-profile
+directions, vibration, yaw, the Class input, multiple profiles, fades, own-ship slot, back to a single profile,
+GameLink stability, output switch), each *worked / did not work / not tried* with a note, plus your simulator,
+system and GameLink version. It writes `yawvr-test-report_<time>.zip` (answers, the YawVR files, GameLink's logs and
+a Collect-logs zip) next to the Collect-logs output and offers the GitHub issue page: drag the zip into the issue.
+Nothing is sent by the program. Without the window: `python3 setup/common/scm_yawvr_report.py` asks the same in a
+terminal (`--list` prints the checklist).
+
+### Motion classes (plugin 0.2; class inputs carry motion only with multiple profiles)
+Each class has its own inputs (23–64, own ships 65–85), so each class gets its **own rows** in Motion & Vibration and you tune
+it with GameLink's normal multipliers, smoothing and limits (the Elite Dangerous plugin does the same for the
+SRV). Only the class of the vehicle you sit in carries values:
+- a class change (new ship) fades the old class out and the new one in over 0.5 s (no jump);
+- **0.2.1: the classes are SimHub's** (user decision 2026-12-02, "match SimHub until further notice"; **needs testing**):
+  power suits → On Foot, size-10 ships → Large, a vehicle the plugin cannot place → Medium (SimHub's
+  `SC_UnknownVehicle`), on foot → On Foot (the seat gate holds it at 0). Only an override `SHIP_ID=None` keeps a
+  vehicle still;
+- the older inputs 0–20 are unchanged and **not** class-gated, so a profile made for plugin 0.1 keeps working
+  as before (single profile). With multiple profiles (opt-in) the plain motion inputs are 0 instead.
+
+Which class: the plugin checks the ship id the game sends when you sit down (`RSI_Zeus_CL`, `AEGS_Gladius`…):
+1. your **Class overrides** (plugin settings), e.g. `RSI_Zeus_CL=Large; ANVL_Hornet_F7A_Mk2=None`
+   (classes Small, Medium, Large, Gravlev, Ground, OnFoot, Ship1, Ship2, Ship3, None; a ship listed twice: the last one wins, with a
+   warning);
+2. the built-in ship list (`plugin/yawvr/src/vehicle_classes.json`, 332 ids, the same list SimHub's per-class
+   profiles use);
+3. what the telemetry says, for a ship newer than the list or when the plugin started after you sat down
+   (ground-vehicle frames = Ground, the gravlev flag = Gravlev, the ship's size).
+
+Plugin settings (GameLink → plugin settings), read when the plugin starts:
+| Setting | Default | |
+|---|---|---|
+| Small / Medium / Large ships gain %, Gravlev gain %, Ground vehicles gain %, On foot gain % | 100 | 0–200, on top of the profile's multipliers; 0 = that class never moves the seat. Empty = 100 |
+| Class overrides | empty | `SHIP_ID=Class; …` (bad entries are named in a warning) |
+
+**Ground vehicles** send their own frames (`ev18`) instead of the ship frames. The plugin reads them as:
+angular velocity `id35`, velocity `id9`, acceleration `id8`. This is **Inferred** from the ship frame's layout:
+the fields have only been seen in a parked vehicle so far. So the Ground rows of the default profile are
+**off**. Before turning them on: drive a ground vehicle with the Input Monitor open (or record a drive) and check
+that `Ground_Surge` follows accelerating / braking, `Ground_Sway` the turns, `Ground_PitchRate` / `Ground_RollRate`
+the body movement, all with sensible signs.
+
+### Your own profile per class (control window)
+After switching the Motion output card to YawVR: **Motion profiles card → Create GameLink profile…**, pick your
+exported GameLink profile (rows on the plain inputs, e.g. the one you tuned with plugin 0.1). It writes one
+profile with every motion row copied for each class onto that class's inputs, same settings, Ground copies off.
+Import it in GameLink and tune each class's rows by hand. **Check a GameLink profile…** warns when plain-input
+motion rows and class rows are both on (two motion paths). Details: docs/CONTROL-WINDOW.md.
+
+### Own ships (plugin 0.2.2, needs testing)
+SimHub lets you keep a profile for one ship. The YawVR twin: three slots, Ship1–Ship3, each with its own inputs
+(65–85) and so its own rows. Put a ship in a slot with an override (`AEGS_Gladius=Ship1`); every other ship keeps
+its class. Every slot has its own rows (copies of your base rows) in the default profile (plugin 0.2.3) and in a
+profile from the Motion profiles card, so a slot moves the seat as soon as a ship is put in it; the card prints the
+override text for the ships in your class overrides (up to three; a fourth stays on its class rows, with a note).
+
 ### Default profile (a starting point, untested)
+Plugin 0.3.0: **plugin 0.1's single profile** again (multiple profiles are opt-in):
 | Output | From | Settings |
 |---|---|---|
-| Yaw | YawDelta, Incremental | **off**: turn it on after checking direction and scale |
-| Pitch | PitchRate × 0.25 + Surge × 0.5 | limits 15° / 10°, smoothing 0.3 |
-| Roll | RollRate × 0.25 + Sway × 0.5 | limits 15° / 10°, smoothing 0.3 |
+| Yaw | `YawDelta`, Incremental | **off**: turn it on after checking direction and scale |
+| Pitch | `PitchRate` × 0.25 + `Surge` × 0.5 | limits 15° / 10°, smoothing 0.3 |
+| Roll | `RollRate` × 0.25 + `Sway` × 0.5 | limits 15° / 10°, smoothing 0.3 |
 | Vibration (output 3) | VibAmp × 1 | |
 | Vibration frequency (output 4) | VibFreq × 1 | |
+
+The starting **per-class** profile (`plugin/yawvr/src/multi.yawglprofile`, written to `~/sc-motion-profiles/gamelink/`
+by the opt-in) has the same rows once per class (Small, Medium, Large, Gravlev, Ground, OnFoot, Ship1–3) on the class
+inputs; its **Ground** block is **off**. GameLink keeps a profile you already have; a default applies to a new
+profile (or after resetting to the default). **A profile made for plugin 0.2.x (class rows) keeps the seat still on
+0.3.0 until you opt in to multiple profiles**: opt in, or reset to the single default.
 
 Directions on a YawVR seat are not known yet. Use **Inverse** on a component when it moves the wrong way. Output 3 = vibration amplitude and 4 = vibration frequency is *Probable*, based on YawVR's own game profiles. Tuning is yours: change the profile in **Motion & Vibration**.
 
@@ -135,7 +241,14 @@ Directions on a YawVR seat are not known yet. Use **Inverse** on a component whe
 - How GameLink's *Incremental* type adds up `YawDelta` (per GameLink tick or per update) is not
   documented. Scale it with the multiplier.
 - The verifiers (`sc_motion_verify.py`, `sc_verify_win.py`) check the YawVR plugin, the tap file and the
-  active output, but on a yawvr-only install they may still warn about SimHub.
+  active output; on a yawvr-only install the SimHub rows are one INFO line.
 - The tee reads the tap files only when it starts.
-- An update does not rebuild the YawVR plugin. After an update that changes `plugin/yawvr` or `plugin/src/Effects.cs`, close GameLink and run the installer's `apply` again (step yawvr-plugin shows TODO).
+- An update rebuilds and reinstalls the YawVR plugin when it changed `plugin/yawvr`, `plugin/src/Effects.cs` or `MiniJson.cs` (session 67; the same build as the installer's step). **Close GameLink before updating**: while it runs, the update leaves the plugin as it was and says so; then run the installer's `apply` (step yawvr-plugin shows TODO).
 - GameLink loads plugins with MEF and reads the plugin's `Version` metadata as a decimal number (one dot only); `tests/test_yawvr_metadata.py` guards it.
+- Ground vehicles (plugin 0.2): field mapping Inferred, Ground rows off (see Motion classes). The SimHub bridge
+  does not read ground-vehicle frames at all yet (no ground motion in SimHub either).
+- Plugin 0.2.1 moved the `fx_…` inputs from 21 to 65, 0.2.2 to 86 (new class inputs before them). Re-pick the
+  input of any row you made on an `fx_` input.
+- 0.2.2 own-ship slots (Ship1–Ship3, = SimHub's per-ship profiles, up to three ships): **needs testing**.
+- 0.2.1 class mapping = SimHub's (unknown → Medium, power suits → On Foot, size 10 → Large): **needs testing** on the
+  Emulator and a seat.

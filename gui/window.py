@@ -182,7 +182,10 @@ class MainWindow(QtWidgets.QMainWindow):
         sb = QtWidgets.QToolButton()
         sb.setText("Settings")
         sb.setPopupMode(QtWidgets.QToolButton.InstantPopup)
-        sb.setMenu(self._settings_menu())
+        self.settings_menu = QtWidgets.QMenu(self)
+        self.settings_menu.aboutToShow.connect(self._fill_settings_menu)   # always the current values
+        self._fill_settings_menu()
+        sb.setMenu(self.settings_menu)
         head.addWidget(sb)
         outer.addLayout(head)
         split = QtWidgets.QSplitter(QtCore.Qt.Vertical)
@@ -216,17 +219,24 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timer.timeout.connect(self.tick)
         self.timer.start(500)
 
-    def _settings_menu(self):
-        m = QtWidgets.QMenu(self)
+    def _fill_settings_menu(self):
+        m = self.settings_menu
+        m.clear()
         s = self.control.settings
+        inst = getattr(self.control, "installed_outputs", lambda: ["simhub"])()
         items = [("check_updates", "Check for updates when the window opens"),
                  ("autostart", "Start the motion bridge when the window opens"),
                  ("start_simhub", "Start SimHub after the bridge self-test"),
+                 ("start_gamelink", "Start YawVR GameLink after the bridge self-test"),
                  ("start_launcher", "Start the RSI Launcher after the start-up"),
                  ("wine_cleanup_on_close", "Clean up Wine (game, SimHub) when this window closes"),
                  ("simhub_rig_check", "Rig checklist before SimHub is closed (off: Yes/No only)")]
         if self.control.platform == "windows":       # no Wine on Windows
             items = [x for x in items if x[0] != "wine_cleanup_on_close"]
+        if "simhub" not in inst:
+            items = [x for x in items if x[0] != "start_simhub"]
+        if "yawvr" not in inst:
+            items = [x for x in items if x[0] != "start_gamelink"]
         for key, text in items:
             a = m.addAction(text)
             a.setCheckable(True)
@@ -235,15 +245,11 @@ class MainWindow(QtWidgets.QMainWindow):
         return m
 
     def _set(self, key, on):
-        self.control.settings[key] = on
-        try:
-            C.save_settings(self.control.settings)
-        except OSError as e:
-            self.control.say("settings not saved (%s)" % e)
+        self.control.set_setting(key, on)
 
     # ---- start-up order
     def startup(self):
-        self.control.say("control window started (%s)" % ("developer mode" if self.ctx.dev else "normal mode"))
+        self.control.say("Motion Bridge Control started (%s)" % ("developer mode" if self.ctx.dev else "normal mode"))
         if self.control.settings.get("check_updates", True) and os.environ.get("SC_UPDATE_CHECK") != "0":
             self.check_updates(prompt=True, then_start=True)
         else:

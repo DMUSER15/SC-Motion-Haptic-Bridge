@@ -13,6 +13,12 @@
 //                 gain g fades 0 -> 1 in 0.5 s while seated; not seated: live frames are
 //                 ignored, the last seated values are held and faded to 0 in 0.5 s
 //   stale ramp  : no ev3 for 0.3 s -> values ramp linearly to 0 in 0.5 s
+// 0.2 (plugin 0.2.0): ground vehicles. They send ev18 frames INSTEAD of ev3 (seen only parked so far,
+//   session 33). Mapping by analogy with ev3, NOT yet checked on a drive (Inferred):
+//   id35 angular velocity (rad/s, same axes / signs as ev3), id9 velocity (m/s), id8 linear
+//   acceleration (m/s2). No gear field -> no landed gate. Same glitch hold, seat gate and stale ramp.
+//   Kind / Size: what the frames say about the vehicle (ev18 = ground; ev3 id44 = 1 gravlev, else a
+//   ship of size ev3 id43), used for the motion class only when the ship id is not known.
 // Not thread-safe by itself: the plugin calls it under its lock.
 using System;
 using System.Collections.Generic;
@@ -39,7 +45,8 @@ namespace StarCitizenHaptics
 
         public double Gear, Engines, Vtol;
         public bool Landed;
-        public long Frames, Glitches;
+        public long Frames, Glitches, GroundFrames;
+        public int Kind = VehicleClass.KindUnknown, Size;
 
         static double[] Vec(object o)
         {
@@ -70,6 +77,27 @@ namespace StarCitizenHaptics
             if (MiniJson.TryNumber(MiniJson.Field(pkt, 4), out x)) Engines = x;
             if (MiniJson.TryNumber(MiniJson.Field(pkt, 42), out x)) Vtol = x;
             object ao = MiniJson.Field(pkt, 40), wo = MiniJson.Field(pkt, 35), vo = MiniJson.Field(pkt, 9);
+            double gl;
+            Kind = MiniJson.TryNumber(MiniJson.Field(pkt, 44), out gl) && gl == 1 ? VehicleClass.KindGravlev : VehicleClass.KindShip;
+            double sz;
+            Size = MiniJson.TryNumber(MiniJson.Field(pkt, 43), out sz) ? (int)sz : 0;
+            Frame(ao, wo, vo, true);
+        }
+
+        /// 0.2: ground-vehicle frame (ev18): id35 angular velocity, id9 velocity, id8 acceleration (Inferred)
+        public void OnEv18(Dictionary<string, object> pkt, double now)
+        {
+            Frames++;
+            GroundFrames++;
+            lastEv3 = now;
+            Kind = VehicleClass.KindGround;
+            Size = 0;
+            Gear = 0;
+            Frame(MiniJson.Field(pkt, 8), MiniJson.Field(pkt, 35), MiniJson.Field(pkt, 9), false);
+        }
+
+        void Frame(object ao, object wo, object vo, bool landedGate)
+        {
             double[] a = ao == null ? new double[3] : Vec(ao);
             double[] w = wo == null ? new double[3] : Vec(wo);
             double[] v = vo == null ? new double[3] : Vec(vo);
@@ -80,7 +108,7 @@ namespace StarCitizenHaptics
                 return;   // keep the last good frame (haveGood) as it is
             }
             double spd = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            Landed = Gear >= 0.99 && spd < GroundV;
+            Landed = landedGate && Gear >= 0.99 && spd < GroundV;
             live[YawRate] = -w[2] * Deg;
             live[PitchRate] = -w[0] * Deg;
             live[RollRate] = w[1] * Deg;
@@ -103,7 +131,7 @@ namespace StarCitizenHaptics
             if (role == SeatValue) left = false;
         }
 
-        public void OnEv2() { left = true; }
+        public void OnEv2() { left = true; Kind = VehicleClass.KindUnknown; Size = 0; }   // 0.2: on foot = no vehicle
 
         public bool Seated(double now)
         {
@@ -140,6 +168,8 @@ namespace StarCitizenHaptics
             gain = 0;
             Gear = Engines = Vtol = 0;
             Landed = false;
+            Kind = VehicleClass.KindUnknown;
+            Size = 0;
         }
     }
 }

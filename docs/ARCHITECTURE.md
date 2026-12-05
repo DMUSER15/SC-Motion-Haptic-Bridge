@@ -14,7 +14,11 @@ Star Citizen (D-BOX LiveMotion output)
        -> UDP 61702 -> lm_simhub4.py bridge (lm_simhub3 motion + haptics fields), 100 Hz
                     -> UDP 30777 -> SimHub External Sim "Star Citizen" (registered .simdef)
        -> UDP 61701 -> SC Haptics plugin -> SCHaptics.* properties -> ShakeIt "SC Low"/"SC High"
+       -> UDP 61705 -> YawVR GameLink plugin (motion tap; instead of 61702 while YawVR is the active output)
+       -> add-on taps (61704-61708, 61720-61739)
 ```
+
+**One motion output at a time.** The tee sends motion to SimHub (61702) *or* to a motion tap (`taps.d/motion/*.json`, today only YawVR GameLink) *or* nowhere (`off`), as `motion_output.json` says (`scripts/scm_output.py`; switch with `sc_output.py` or the control window). A switch sends nothing for 1.0 s (hand-over). The haptics copy (61701) and the add-on taps get every post in every mode. If the output module cannot be loaded, the tee sends motion to SimHub when no motion tap is installed, and nowhere when one is (the chosen output is then unknown).
 
 | Port | Proto | Owner |
 |---|---|---|
@@ -22,6 +26,7 @@ Star Citizen (D-BOX LiveMotion output)
 | 61700 | UDP | tee input (`lm_simhub4t.py`; `lm_simhub3t.py` for the 9-field bridge) |
 | 61701 | UDP | SC Haptics plugin (inside SimHub) |
 | 61702 | UDP | bridge (`lm_simhub4.py` behind the tee) |
+| 61705 | UDP | YawVR GameLink plugin (motion tap; fallback from 61720 when taken) |
 | 30777 | UDP | SimHub External Sim |
 
 The numbers live in one place, `setup/common/scm_ports.py` (`python3 setup/common/scm_ports.py` prints the table). The launchers, installers and verifiers read it. The capture server, tee, bridge and plugin keep their own numbers, because those files are released and checked byte for byte. 61703, 61709 and 61710 are reserved. 61704-61708 and 61720-61739 are kept for add-ons.
@@ -53,7 +58,8 @@ An add-on asks for its own copy of the telemetry with one file, `~/.config/sc-mo
 
 - **The tee** reads the folder once when it starts and sends every post, byte for byte, to each usable tap **after** the bridge and plugin copies, on its own non-blocking socket. A tap that is missing, slow or broken never delays or changes the bridge and plugin copies; its send errors are counted in the tee's stats line (`mfd_err=0`). Any problem reading the files only means no taps. `LM_TEE_TAPS=0` turns all copies off.
 - **The launcher** starts each tap's `run` command after its self-test (so add-ons never see the test frames) and stops it, Ctrl-C first, when the pipeline stops; `sc_start.py stop` also ends one left from a crash. An add-on that stops by itself is reported once and never stops the motion pipeline. Its output goes to `~/lm_capture/launch/addon_<name>.log`. It gets `SC_BRIDGE_DIR` (where the bridge and its field database are). `SC_START_NO_ADDONS=1` starts none.
-- **Rules** (`scripts/scm_taps.py`; `python3 ~/scm_taps.py` lists the taps and why any are skipped): the name equals the file name; the port is in 61704-61708 or 61720-61739, is not a bridge port and is not used by an earlier file; at most 8 taps. `run` must be `{python}`, Python options (not `-c` / `-m`), then the absolute path of an existing `.py` file and its arguments. No shell is involved.
+- **Rules** (`scripts/scm_taps.py`; `python3 ~/scm_taps.py` lists the taps and why any are skipped): the name equals the file name; the port is in 61704-61708 or 61720-61739, is not a bridge port and is not used by an earlier file; at most 8 taps. `run` must be `{python}`, Python options (not `-c` / `-m`), then the absolute path of an existing `.py` file and its arguments, **or** the absolute path of an executable inside that add-on's own install folder (no links out of it), then its arguments. No shell is involved.
+- **Motion taps** sit in `taps.d/motion/` with `"motion": true` and get posts only while they are the active motion output. Versions without motion outputs never read that folder, so going back to one cannot send motion to two outputs. An add-on install refuses a tap port that a motion tap already holds.
 - The verifier lists the taps, and `--live` checks that each one gets a byte-for-byte copy.
 - The field database says `"taps": {"supported": true, "ports": [...], "run": true}`; add-ons read that to choose their own mode.
 
@@ -62,7 +68,7 @@ An add-on asks for its own copy of the telemetry with one file, `~/.config/sc-mo
 Header `<IIHHQBQBBQBBBBdI` (55 bytes, packed, GameSignature `0x450BC1A7`), then the fields of SimHub's registered game definition in its order (Float32, Byte or UInt16 per field). `lm_simhub4.py` reads the definition SimHub has registered (`ExternalSims/Registrations/2f10c0be-….simlink` in SimHub's AppData\Local) and takes the TelemetrySignature from it, so the packet always matches what SimHub expects. `python3 ~/lm_simhub4.py layout` prints the layout.
 
 - 9 fields (`lm_simhub3.py`, and the original definition): `<IIHHQBQBBQBBBBdI9f`, 91 bytes, TelemetrySignature `0x0696EF94`.
-- 24 fields (`config/simhub/Star Citizen.simdef`, data conversion revision 3): 134 bytes. The nine motion values, then SpeedKmh, EngineRpm, EngineMaxRpm, FlightIsOnGround, the four SuspensionVelocity fields, EngineStarted, EngineIgnitionOn, Throttle and the four TyreContactSurface fields, for SimHub's Motion haptics.
+- 27 fields (`config/simhub/Star Citizen.simdef`, data conversion revision 3): 522 bytes. The nine motion values, then SpeedKmh, EngineRpm, EngineMaxRpm, FlightIsOnGround, the four SuspensionVelocity fields, EngineStarted, EngineIgnitionOn, Throttle and the four TyreContactSurface fields, for SimHub's Motion haptics; then VehicleName and VehicleId (UTF8 text: the ship, for SimHub's per-vehicle profiles) and YawDegrees (a heading the bridge adds up from the yaw rate, for SimHub's Yaw effects; never reset by the bridge, SimHub's recentering does the centring). Older definitions with 24 fields (134 bytes) still work.
 
 The nine motion values are:
 

@@ -134,6 +134,20 @@ def write_state(name, s):
     os.replace(tmp, path)
 
 
+def motion_tap_ports():
+    """{port: tap name} of the motion-output taps (taps.d/motion/, e.g. YawVR). An add-on must not take
+    one of these ports: add-on taps load first, so the motion output would be the one dropped (M1)."""
+    scripts = os.path.join(REPO, "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    try:
+        import scm_taps
+        taps, _notes = scm_taps.load()
+    except Exception:  # noqa: BLE001  (no taps folder / unreadable: nothing reserved)
+        return {}
+    return {t["port"]: t["name"] for t in taps if t.get("motion")}
+
+
 def installed():
     """{name: state} of every installed add-on."""
     out = {}
@@ -358,6 +372,7 @@ def check_package(root):
         if n != name:
             for t in s.get("taps", []):
                 others[t] = n
+    motion = motion_tap_ports()
     seen = []
     for t in taps:
         port = t.get("port") if isinstance(t, dict) else None
@@ -366,6 +381,9 @@ def check_package(root):
             raise Refused("addon.json: tap %r: %s" % (t.get("name") if isinstance(t, dict) else t, why))
         if port in others:
             raise Refused("tap port %d is already used by the installed add-on '%s'" % (port, others[port]))
+        if port in motion:
+            raise Refused("tap port %d is already used by the motion output '%s' (taps.d/motion/%s.json); "
+                          "move that output to another port first" % (port, motion[port], motion[port]))
         seen.append(port)
     if len(seen) > P.MAX_TAPS:
         raise Refused("addon.json: more than %d taps" % P.MAX_TAPS)
@@ -497,6 +515,73 @@ def _stage_source(source, stage, say):
     return download(entry, stage, say)
 
 
+# import name -> pip package, for an add-on's required Python modules (addon.json python_modules.required)
+PIP_NAMES = {"PIL": "Pillow", "StreamDeck": "streamdeck", "evdev": "evdev", "PySide6": "PySide6", "yaml": "PyYAML",
+             "grpc": "grpcio", "google.protobuf": "protobuf", "serial": "pyserial", "numpy": "numpy"}
+
+
+def missing_modules(names):
+    """Required import names the Python that runs add-ons (this one) cannot find."""
+    import importlib.util
+    out = []
+    for m in names or []:
+        if not isinstance(m, str) or not re.fullmatch(r"[A-Za-z_][\w.]{0,60}", m):
+            continue
+        try:
+            found = importlib.util.find_spec(m) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            out.append(m)
+    return out
+
+
+def pip_python():
+    """python.exe next to pythonw.exe (Windows windowless runs) so pip's output can be read."""
+    exe = sys.executable
+    if os.name == "nt" and os.path.basename(exe).lower() == "pythonw.exe":
+        alt = os.path.join(os.path.dirname(exe), "python.exe")
+        if os.path.isfile(alt):
+            return alt
+    return exe
+
+
+def install_required_modules(meta, args, say=print):
+    """After an add-on install: its REQUIRED Python modules that are missing. Windows: pip --user (asked, or
+    --yes). Linux: the system Python is managed by the distribution, so only the package line is printed.
+    -> True when nothing required is missing afterwards. Found in the VM 2026-12-03: MFD 0.4.10 installed
+    but every start crashed with 'No module named PIL'."""
+    mods = meta.get("python_modules") if isinstance(meta.get("python_modules"), dict) else {}
+    missing = missing_modules(mods.get("required"))
+    if not missing:
+        return True
+    pkgs = [PIP_NAMES.get(m, m) for m in missing]
+    say("  required Python module(s) missing for this add-on: %s (pip: %s)" % (", ".join(missing), " ".join(pkgs)))
+    if os.name != "nt":
+        say("  install them with your package manager (Arch/CachyOS: sudo pacman -S --needed %s), then restart "
+            "the add-on" % " ".join("python-" + p.lower() for p in pkgs))
+        return False
+    cmd = [pip_python(), "-m", "pip", "install", "--user", "--disable-pip-version-check"] + pkgs
+    if not _confirm(args, "  Install them now (%s)? [y]es / [n]o: " % " ".join(cmd[1:])):
+        say("  not installed: run %s yourself, then restart the add-on" % " ".join(cmd))
+        return False
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        out = (r.stdout + r.stderr).strip().splitlines()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        r, out = None, [str(e)]
+    for line in out[-4:]:
+        say("    " + line)
+    import importlib
+    importlib.invalidate_caches()
+    still = missing_modules(missing)
+    if r is None or r.returncode or still:
+        say("  pip did not install everything (still missing: %s): run %s yourself" % (", ".join(still) or "?", " ".join(cmd)))
+        return False
+    say("  installed: %s" % " ".join(pkgs))
+    return True
+
+
 def cmd_install(source, args, say=print, want_name=None):
     base = addons_dir()
     os.makedirs(base, exist_ok=True)
@@ -517,7 +602,7 @@ def cmd_install(source, args, say=print, want_name=None):
             say("  telemetry tap port(s): %s" % ", ".join(map(str, meta["_taps"])))
         mods = meta.get("python_modules") if isinstance(meta.get("python_modules"), dict) else {}
         if mods.get("required") or mods.get("optional"):
-            say("  Python modules it uses: required %s; optional %s (not installed by this tool)" % (
+            say("  Python modules it uses: required %s (installed when missing, Windows); optional %s (not installed)" % (
                 ", ".join(map(str, mods.get("required") or [])) or "none", ", ".join(map(str, mods.get("optional") or [])) or "none"))
         if old:
             say("  installed now: %s -> this replaces it (kept for 'rollback')" % old if old != version else
@@ -579,7 +664,9 @@ def cmd_install(source, args, say=print, want_name=None):
             p = os.path.join(base, name, n)
             if os.path.isdir(p) and n not in keep:
                 _rmtree(p)
-        say("RESULT addon install: %s %s installed in %s%s" % (name, version, final, ("; " + result) if result else ""))
+        mods_ok = install_required_modules(meta, args, say)
+        say("RESULT addon install: %s %s installed in %s%s%s" % (name, version, final, ("; " + result) if result else "",
+                                                               "" if mods_ok else "; REQUIRED PYTHON MODULES MISSING (see above)"))
         return 0
     except Refused as e:
         say("REFUSED: %s" % e)

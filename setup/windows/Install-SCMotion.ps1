@@ -10,9 +10,12 @@
                   locations are found it shows a menu, saves the choice in
                   %APPDATA%\sc-motion\config.json, and runs the TODO steps only when D1-D5
                   are all DONE. Step 13 installs PySide6 for your user (pip, about 200 MB) if
-                  it is missing and adds the Start menu entry of the control window.
+                  it is missing and adds the Start menu entry "Motion Bridge Control".
   -Select:        with -Apply, show the menus again even when a choice is saved.
   -RsiLauncher, -LiveDir, -SimHubDir: choose a location directly (no menu).
+  -Outputs simhub|yawvr|both: the motion outputs (YawVR GameLink is a testing option, docs\YAWVR.md);
+                  works with and without -Apply (plan shows the steps for that choice). Without it the
+                  saved choice is used (none saved = SimHub).
   -MotionHardware none|thanos|other: the optional motion hardware choice (step 12) directly.
                   Optional and never required: any platform SimHub supports works; without it,
                   -Apply asks once (Enter = none).
@@ -26,9 +29,11 @@
   powershell -ExecutionPolicy Bypass -File .\setup\windows\Install-SCMotion.ps1 -Apply
   powershell -ExecutionPolicy Bypass -File .\setup\windows\Install-SCMotion.ps1 -Apply -Select
   powershell -ExecutionPolicy Bypass -File .\setup\windows\Install-SCMotion.ps1 -Apply -SimHubDir 'D:\SimHub'
+  powershell -ExecutionPolicy Bypass -File .\setup\windows\Install-SCMotion.ps1 -Apply -Outputs both
 #>
 param([switch]$Apply, [switch]$Select, [string]$RsiLauncher, [string]$LiveDir, [string]$SimHubDir,
-      [ValidateSet('none', 'thanos', 'other')][string]$MotionHardware)
+      [ValidateSet('none', 'thanos', 'other')][string]$MotionHardware,
+      [ValidateSet('simhub', 'yawvr', 'both')][string]$Outputs)
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $installer = Join-Path $here 'sc_install_win.py'
@@ -53,6 +58,7 @@ if ($RsiLauncher) { $opts += @('--rsi-launcher', $RsiLauncher) }
 if ($LiveDir)     { $opts += @('--live-dir', $LiveDir) }
 if ($SimHubDir)   { $opts += @('--simhub-dir', $SimHubDir) }
 if ($MotionHardware) { $opts += @('--motion-hw', $MotionHardware) }
+if ($Outputs)     { $opts += @('--outputs', $Outputs) }
 if ($Select -and -not $Apply) {
     Write-Host '-Select only works together with -Apply.' -ForegroundColor Yellow
     exit 1

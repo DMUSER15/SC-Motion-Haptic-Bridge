@@ -25,11 +25,16 @@ digits, - or _ and equals the file name, "port" is inside an add-on range and is
 port, no earlier file (name order) uses the same port, "enabled" is not false, and at most
 MAX_TAPS are usable. Anything else is skipped with one line saying why; it never stops the tee.
 
-"run" is optional. It is only started when it is a list whose first item is {python} (replaced
-by the launcher's own interpreter), followed by Python options (not -c or -m) and then the
-absolute path of an existing .py file, then its arguments. No shell is involved.
+"run" is optional. It is only started when it is a list whose first item is either
+  - {python} (replaced by the launcher's own interpreter), followed by Python options (not -c or
+    -m) and then the absolute path of an existing .py file, then its arguments; or
+  - the absolute path of a native program (MFD2) that lies inside this add-on's own install folder
+    (<add-ons folder>/<name>/..., the folder the bridge's add-on installer unpacks to), exists and
+    is executable (Windows: an .exe), then its arguments.
+No shell is involved.
 
 Env: SC_BRIDGE_CONFIG_DIR (the sc-motion settings folder; the taps folder is taps.d inside it),
+SC_ADDONS_DIR (the add-ons folder, as in setup/common/scm_addons.py),
 LM_TEE_TAPS=0 (the tee sends no add-on copies), SC_START_NO_ADDONS=1 (the launcher starts none).
 
   python3 scm_taps.py        list the taps and why any are skipped
@@ -147,15 +152,46 @@ def _read(path, stem, motion_dir, used, names, count):
     return {"name": name, "port": port, "run": run, "motion": motion, "file": path}
 
 
+def addons_dir():
+    """The add-on installer's folder (same rule as setup/common/scm_addons.addons_dir)."""
+    env = os.environ.get("SC_ADDONS_DIR")
+    if env:
+        return env
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "sc-motion", "addons")
+
+
+def _native(tap, run):
+    """-> (argv, "") when run[0] is a program inside this add-on's own install folder, else (None, why)."""
+    prog = run[0]
+    if not os.path.isabs(prog):
+        return None, "'run' must start with {python} or the absolute path of the add-on's own program"
+    own = os.path.realpath(os.path.join(addons_dir(), str(tap.get("name") or "")))
+    real = os.path.realpath(prog)
+    if os.path.commonpath([own, real]) != own or real == own:
+        return None, "'run' program must lie inside the add-on's own folder %s (%s)" % (own, prog)
+    if not os.path.isfile(real):
+        return None, "'run' program does not exist (%s)" % prog
+    if os.name == "nt" and not real.lower().endswith(".exe"):
+        return None, "'run' program must be an .exe (%s)" % prog
+    if os.name != "nt" and not os.access(real, os.X_OK):
+        return None, "'run' program is not executable (%s)" % prog
+    return [real] + list(run[1:]), ""
+
+
 def run_command(tap, python=None):
     """-> (argv, "") for a startable "run", (None, why) otherwise, (None, "") when there is none."""
     run = tap.get("run")
     if not run:
         return None, ""
-    if not all(isinstance(x, str) and x and "\x00" not in x and len(x) < 1000 for x in run) or len(run) > 24:
+    if not isinstance(run, list) or not all(isinstance(x, str) and x and "\x00" not in x and len(x) < 1000 for x in run) \
+            or len(run) > 24:
         return None, "'run' must be a short list of texts"
     if run[0] != "{python}":
-        return None, "'run' must start with {python}"
+        return _native(tap, run)
     i = 1
     while i < len(run) and run[i].startswith("-"):
         if run[i] in ("-c", "-m") or run[i].startswith(("-c", "-m")):

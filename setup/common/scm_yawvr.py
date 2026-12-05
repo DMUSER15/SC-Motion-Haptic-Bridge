@@ -17,6 +17,15 @@ outputs chosen in the installer include YawVR ("yawvr" or "both"):
                     tee then sends telemetry to the plugin while YawVR is the active output.
   output_state() / fix_output()
                     motion_output.json names an installed output (or "off").
+  add_output()      control window "Add GameLink Plugin for YawVR" (0.3.1): the steps above for an
+                    install that has only SimHub; the active output is not changed.
+  start_gamelink()  control window: start GameLink with the bridge (setting "start_gamelink").
+  profiles_mode() / set_profiles_mode() / back_to_single() / export_profile()
+                    0.3.0 (yawvr.4): MULTIPLE PROFILES ARE OPT-IN. The plugin reads yawvr_profiles.json in the
+                    sc_haptics folder (next to effects.json): multiple profiles only with "multiple_profiles": true
+                    and "accepted": "YES" (written after a typed YES); anything else = single profile (plugin 0.1's
+                    behaviour). Command line:
+                        python3 setup/common/scm_yawvr.py profiles status|single|multiple
 Nothing here runs as root; nothing touches the game, SimHub or the bridge's own files.
 """
 import glob
@@ -45,7 +54,8 @@ SRC = os.path.join(REPO, "plugin", "yawvr", "src")
 CSPROJ = os.path.join(SRC, "ScMotionYawVR.csproj")
 SOURCE_FILES = (os.path.join(SRC, "ScMotionYawVR.csproj"), os.path.join(SRC, "StarCitizenPlugin.cs"),
                 os.path.join(SRC, "MotionPath.cs"), os.path.join(SRC, "LogoPng.cs"),
-                os.path.join(SRC, "default.yawglprofile"),
+                os.path.join(SRC, "VehicleClass.cs"), os.path.join(SRC, "vehicle_classes.json"),   # 0.2.0
+                os.path.join(SRC, "default.yawglprofile"), os.path.join(SRC, "multi.yawglprofile"),   # 0.3.0
                 os.path.join(REPO, "plugin", "src", "Effects.cs"), os.path.join(REPO, "plugin", "src", "MiniJson.cs"),
                 os.path.join(REPO, "plugin", "effects.default.json"))
 RECORD = "yawvr_plugin.json"
@@ -254,7 +264,7 @@ def install_plugin(gl_dir, api_dir):
     os.replace(tmp, dest)
     if sha(dest) != sha(built):
         return False, "copy check failed: %s" % dest
-    rec = {"dest": dest, "sha256": sha(dest), "source_sha256": source_sha(), "version": "0.1.1-untested",
+    rec = {"dest": dest, "sha256": sha(dest), "source_sha256": source_sha(), "version": "0.3.0-untested",
            "installed": time.strftime("%Y-%m-%d %H:%M:%S")}
     os.makedirs(O.config_dir(), exist_ok=True)
     with open(_record_path(), "w", encoding="utf-8") as f:
@@ -300,7 +310,11 @@ def write_tap():
     used = {t["port"] for t in taps if t["name"] != O.YAWVR_TAP}
     port = O.YAWVR_PORT
     if port in used:
-        free = [p for lo, hi in scm_taps.RANGES for p in range(lo, hi + 1)
+        # M1: fall back into the upper range (61720+) first. 61704-61708 belong to the add-ons
+        # (MFD 0.4 61704, MFD2 61706): taking one of those would make a later add-on install
+        # collide, and the add-on taps load first, so the motion tap would be the one dropped.
+        ranges = sorted(scm_taps.RANGES, key=lambda r: -r[0])
+        free = [p for lo, hi in ranges for p in range(lo, hi + 1)
                 if p not in used and scm_taps.port_ok(p)]
         if not free:
             return False, "no free add-on port for the YawVR tap"
@@ -350,6 +364,96 @@ def fix_output(outputs):
     return True, "active output %s (%s)" % (O.NAMES[new], O.write_active(new))
 
 
+# ----------------------------------------------------------------------------- control window (0.3.1)
+def save_config(cfg):
+    """Write the installers' config.json (O.config_file()), keeping every other key."""
+    p = O.config_file()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=1)
+        f.write("\n")
+    os.replace(p + ".tmp", p)
+    return p
+
+
+def add_output(scan=None, say=print):
+    """Control window "Add GameLink Plugin for YawVR" (0.3.1: YawVR opt-in after an update, no setup
+    program). The installer's YawVR steps for an install that has only SimHub:
+      1. find GameLink (D6), 2. build + copy the plugin (step 11), 3. the YawVR tap file (step 12),
+      4. "yawvr" added to the installed motion outputs (config.json) next to SimHub.
+    The ACTIVE output is not changed (written as it is first, so it cannot follow the new list):
+    nothing moves until you switch in the Motion output card. Stops at the first problem; a step
+    already done is skipped. -> (ok, text)."""
+    cfg = O._load_json(O.config_file()) or {}
+    gl_dir, api_dir, how, _cands, problem = find_gamelink(cfg.get("gamelink_dir"))
+    if not gl_dir:
+        return False, problem
+    say("YawVR: GameLink found: %s (%s)" % (gl_dir, how))
+    st, det = plugin_state(gl_dir, api_dir, scan=scan)
+    if st == "BLOCKED":
+        return False, det
+    if st == "TODO":
+        say("YawVR: building the plugin (dotnet, about a minute): " + det)
+        ok, res = install_plugin(gl_dir, api_dir)
+        if not ok:
+            return False, "plugin: " + res
+        say("YawVR: plugin " + res)
+    else:
+        say("YawVR: plugin already installed: " + det)
+    st, det = tap_state(True)
+    if st == "TODO":
+        ok, res = write_tap()
+        if not ok:
+            return False, "tap: " + res
+        say("YawVR: tap " + res)
+    before = O.installed(cfg)
+    act, _why = O.read_active(default=before[0])
+    if not os.path.exists(O.active_file()):
+        O.write_active(act)                 # keep today's output active (SimHub)
+    cfg[O.INSTALLED_KEY] = [o for o in O.OUTPUTS if o in before or o == "yawvr"]
+    cfg["gamelink_dir"] = gl_dir
+    path = save_config(cfg)
+    return True, ("motion outputs now %s (saved in %s); active output still %s. Restart motion to load the "
+                  "YawVR tap, then switch in the Motion output card." % (
+                      " + ".join(O.NAMES[o] for o in cfg[O.INSTALLED_KEY]), path, O.NAMES[act]))
+
+
+def gamelink_running(gl_dir, api_dir, scan):
+    names = exe_names(gl_dir or "") + (exe_names(api_dir) if api_dir else [])
+    return bool(names and scan(*names))
+
+
+def start_gamelink(gl_dir, api_dir=None, scan=None, popen=subprocess.Popen, startfile=None):
+    """Start YawVR GameLink (control window, setting "start_gamelink"). Steam install: through Steam
+    (steam://rungameid/3376270, Steam picks Proton on Linux); another folder (SC_GAMELINK_DIR):
+    its .exe on Windows only. -> (ok, text)."""
+    if not gl_dir:
+        return False, "GameLink not found"
+    if scan is not None and gamelink_running(gl_dir, api_dir, scan):
+        return True, "already running"
+    url = "steam://rungameid/%s" % STEAM_APP
+    steam = any(os.path.normcase(os.path.realpath(d)) == os.path.normcase(os.path.realpath(gl_dir))
+                for d in steam_gamelink_dirs())
+    kw = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
+    try:
+        if steam:
+            if IS_WIN:
+                (startfile or os.startfile)(url)
+            else:
+                cmd = [shutil.which("steam"), url] if shutil.which("steam") else ["xdg-open", url]
+                popen(cmd, start_new_session=True, **kw)
+            return True, "started through Steam (%s)" % url
+        if IS_WIN:
+            exes = [n for n in exe_names(gl_dir) if "yaw" in n or "gamelink" in n] or exe_names(gl_dir)
+            if not exes:
+                return False, "no .exe in %s" % gl_dir
+            popen([os.path.join(gl_dir, exes[0])], cwd=gl_dir, **kw)
+            return True, "started %s" % exes[0]
+    except OSError as e:
+        return False, "could not start GameLink (%s)" % e
+    return False, "GameLink in %s is not a Steam install: start it yourself" % gl_dir
+
+
 # ----------------------------------------------------------------------------- installer choice
 def choose_outputs(option, cfg, menu=False, force_menu=False):
     """(choice, how): simhub | yawvr | both. An explicit option wins, then the saved choice; without
@@ -368,3 +472,137 @@ def choose_outputs(option, cfg, menu=False, force_menu=False):
             if i is not None:
                 return O.CHOICES[i], "chosen in the menu"
     return (s, "saved") if s else ("simhub", "default")
+
+
+# ----------------------------------------------------------------------------- 0.3.0: profiles mode (opt-in)
+PROFILES_FILE = "yawvr_profiles.json"
+SINGLE_PROFILE = os.path.join(SRC, "default.yawglprofile")
+MULTI_PROFILE = os.path.join(SRC, "multi.yawglprofile")
+PROFILE_NAMES = {"single": "Star Citizen (SC Motion Bridge) - Single profile (untested).yawglprofile",
+                 "multiple": "Star Citizen (SC Motion Bridge) - Multiple profiles per class (untested).yawglprofile"}
+MULTI_WARNING = (
+    "MULTIPLE PROFILES (per vehicle class) are an UNTESTED opt-in.\n\n"
+    "- Each class (Small, Medium, Large ships, Gravlev, Ground, On Foot, your own ships Ship1-3) moves the seat with "
+    "its OWN rows in your GameLink profile. Settings copied or tuned for one class may not suit another: a class "
+    "can give unexpected motion that may be QUITE INTENSE (a large ship's rows on a small, agile ship, a crash, "
+    "a gravlev vehicle).\n"
+    "- The plain inputs (YawRate, PitchRate, RollRate, ...) are then 0: a single-profile GameLink profile keeps "
+    "the seat still, and you need a per-class profile (Motion profiles -> Create GameLink profile).\n"
+    "- Test every class first with nobody in the seat or with the YawVR Emulator, gains low, E-stop within reach.\n"
+    "- Back to one profile at any time: Back to a single profile (the plugin follows within about a second, "
+    "with a 0.5 s fade).")
+
+
+def profiles_file():
+    """The opt-in file the plugin reads: SC_YAWVR_PROFILES, else <home>/sc_haptics/yawvr_profiles.json (the folder
+    of the SC Haptics effects.json; under Wine the plugin finds the same file through WINEHOMEDIR / HOME)."""
+    return os.environ.get("SC_YAWVR_PROFILES") or os.path.join(HOME, "sc_haptics", PROFILES_FILE)
+
+
+def profiles_mode():
+    """-> {"mode": "single"|"multiple", "how", "path", "set"}: the same rules as the plugin (LoadProfilesMode)."""
+    p = profiles_file()
+    out = {"mode": "single", "path": p, "set": ""}
+    if not os.path.isfile(p):
+        out["how"] = "default (no opt-in file)"
+        return out
+    try:
+        with open(p, encoding="utf-8-sig") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        out["how"] = "opt-in file unreadable (counts as single)"
+        return out
+    if not isinstance(d, dict):
+        out["how"] = "opt-in file unreadable (counts as single)"
+        return out
+    out["set"] = str(d.get("set") or "")
+    if d.get("multiple_profiles") is True:
+        if d.get("accepted") == "YES":
+            out.update(mode="multiple", how="opted in %s" % out["set"])
+        else:
+            out["how"] = "opt-in file without the typed YES (counts as single)"
+    else:
+        out["how"] = "single profile chosen %s" % out["set"]
+    return out
+
+
+def set_profiles_mode(multiple, typed=None, by="control window"):
+    """Write the opt-in file. multiple=True needs typed == "YES" (the warning was shown and accepted).
+    -> (ok, text)."""
+    if multiple and typed != "YES":
+        return False, "not changed: multiple profiles need the typed YES after the warning"
+    p = profiles_file()
+    data = {"multiple_profiles": bool(multiple), "accepted": "YES" if multiple else "",
+            "set": time.strftime("%Y-%m-%d %H:%M:%S"), "by": by,
+            "note": ("Opt-in to one GameLink profile row set per vehicle class (UNTESTED; possibly intense motion). "
+                     "Back to a single profile: set multiple_profiles to false or delete this file.") if multiple else
+                    "Single profile (plugin 0.1 behaviour): only the plain inputs carry motion."}
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        os.replace(tmp, p)
+    except OSError as e:
+        return False, "could not write %s (%s)" % (p, e)
+    return True, ("MULTIPLE PROFILES on (opt-in) in %s: the class inputs carry motion, the plain inputs are 0. Use a "
+                  "per-class GameLink profile." if multiple else
+                  "SINGLE PROFILE in %s: the plain inputs carry motion, every class input is 0. Use a single-profile "
+                  "GameLink profile.") % p
+
+
+def export_profile(which, folder=None):
+    """Copy the plugin's single (= GameLink's default) or per-class starting profile to
+    ~/sc-motion-profiles/gamelink/ for GameLink's import. -> path."""
+    src = SINGLE_PROFILE if which == "single" else MULTI_PROFILE
+    folder = folder or os.path.join(HOME, "sc-motion-profiles", "gamelink")
+    os.makedirs(folder, exist_ok=True)
+    dst = os.path.join(folder, PROFILE_NAMES["single" if which == "single" else "multiple"])
+    shutil.copyfile(src, dst)
+    return dst
+
+
+def back_to_single(by="control window", folder=None):
+    """Roll back to one profile: the opt-in file says single, and the single starting profile is written for
+    GameLink's import (your own profiles in GameLink are not touched). -> (ok, text, profile path or None)."""
+    ok, text = set_profiles_mode(False, by=by)
+    if not ok:
+        return False, text, None
+    try:
+        path = export_profile("single", folder)
+    except OSError as e:
+        return True, text + " The single profile could not be written (%s): GameLink's own reset-to-default gives the " \
+                            "same rows." % e, None
+    return True, text + " Import %s in GameLink (or use its reset-to-default) and select it." % path, path
+
+
+def _profiles_cli(args):
+    cmd = args[0] if args else "status"
+    if cmd == "status":
+        m = profiles_mode()
+        print("YawVR GameLink profiles: %s (%s)\nfile: %s" % (m["mode"].upper(), m["how"], m["path"]))
+        return 0
+    if cmd == "single":
+        ok, text, _p = back_to_single(by="command line")
+        print(text)
+        return 0 if ok else 1
+    if cmd == "multiple":
+        print(MULTI_WARNING)
+        try:
+            typed = input("\nType YES to switch multiple profiles on: ").strip()
+        except EOFError:
+            typed = ""
+        ok, text = set_profiles_mode(True, typed, by="command line")
+        print(text)
+        if ok:
+            print("Starting per-class profile (0.1 values copied per class): %s" % export_profile("multiple"))
+        return 0 if ok else 1
+    print("usage: python3 setup/common/scm_yawvr.py profiles status|single|multiple")
+    return 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["profiles"]:
+        sys.exit(_profiles_cli(sys.argv[2:]))
+    print("usage: python3 setup/common/scm_yawvr.py profiles status|single|multiple")
+    sys.exit(1)

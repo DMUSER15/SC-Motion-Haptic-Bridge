@@ -33,7 +33,7 @@ _CFG = WL.load()
 SIMHUB_DIR = os.environ.get("SC_SIMHUB_DIR") or _CFG.get("simhub_dir") or os.path.join(PF86, "SimHub")
 RSI = os.environ.get("SC_RSI_LAUNCHER") or _CFG.get("rsi_launcher") or os.path.join(
     PF, "Roberts Space Industries", "RSI Launcher", "RSI Launcher.exe")
-LIVE = os.environ.get("SC_LIVE_DIR") or _CFG.get("live_dir") or os.path.join(PF, "Roberts Space Industries", "StarCitizen", "LIVE")
+LIVE = WL.choose("live_dir")[0]     # any channel (LIVE, PTU, ...); None when no build is installed
 CRT, KEY = os.path.join(H, "lm.crt"), os.path.join(H, "lm.key")
 ORIG = os.path.join(H, "livemotion.crt.orig")
 VERIFY_DIR = os.path.join(H, "lm_capture", "verify")
@@ -54,6 +54,27 @@ def cert(*args):
 def last(out):
     lines = [x for x in (out or "").splitlines() if x.strip()]
     return lines[-1].strip() if lines else ""
+
+
+def simhub_rows(R):
+    """SimHub, its game definition, active game and SC Haptics plugin (only when SimHub is a motion output)."""
+    R.add("PASS" if os.path.isfile(os.path.join(SIMHUB_DIR, "SimHubWPF.exe")) else "FAIL", "simhub", "SimHub",
+          SIMHUB_DIR, "install SimHub or set SC_SIMHUB_DIR")
+    try:
+        import scm_simdef as SD
+        sp = SD.Place(None, SIMHUB_DIR, os.environ.get("LOCALAPPDATA") or os.path.join(H, "AppData", "Local"),
+                      scripts_dir=HERE)
+        ok, det = SD.check_registered(sp)
+        R.add("PASS" if ok else "FAIL", "simhub", "game definition 'Star Citizen'", det,
+              "Install-SCMotion.ps1 -Apply (step 8), with SimHub closed")
+        sev, det = SD.active_game_text(SIMHUB_DIR)
+        R.add(sev, "simhub", "active game", det, "SimHub: game list (top left) -> Star Citizen")
+    except ImportError:
+        R.add("FAIL", "simhub", "game definition 'Star Citizen'", "scm_simdef.py not installed",
+              "Install-SCMotion.ps1 -Apply (step 6)")
+    dll = os.path.join(SIMHUB_DIR, "SCHaptics.dll")
+    R.add("PASS" if os.path.isfile(dll) else "WARN", "simhub", "SC Haptics plugin", "installed" if os.path.isfile(dll)
+          else "SCHaptics.dll missing (motion works, shakers do not)", "Install-SCMotion.ps1 -Apply (step 9)")
 
 
 def main(argv):
@@ -83,9 +104,13 @@ def main(argv):
             R.add("INFO", "locate", "%s copies" % WL.KINDS[kind]["title"], "; ".join(x["path"] for x in c))
     R.add("PASS" if os.path.isfile(RSI) else "FAIL", "game", "RSI Launcher", RSI,
           "Install-SCMotion.ps1 -Apply (assigns it), or set SC_RSI_LAUNCHER")
-    exe = os.path.join(LIVE, "Bin64", "StarCitizen.exe")
-    R.add("PASS" if os.path.isfile(exe) else "WARN", "game", "Star Citizen LIVE", exe,
-          "install LIVE, or set SC_LIVE_DIR to your library's LIVE folder")
+    if LIVE:
+        R.add("PASS", "game", "Star Citizen game build", "%s %s" % (WL.channel_of(LIVE), os.path.join(LIVE, "Bin64", "StarCitizen.exe")))
+    else:
+        R.add("WARN", "game", "Star Citizen game build",
+              "none found (%s)" % ", ".join(WL.CHANNELS),
+              "not needed for the setup; install a build in the RSI Launcher before you play "
+              "(another library folder: set SC_LIVE_DIR to its LIVE / PTU folder)")
     # dbox
     ok, det = C.connector_state(DRIVE)
     R.add("PASS" if ok else "FAIL", "dbox", "HaptiSync connector installed", det,
@@ -97,6 +122,12 @@ def main(argv):
     if os.path.isdir(C.game_dir(DRIVE)):
         ok, det = C.connector_config_check(C.game_dir(DRIVE))
         R.add("PASS" if ok else "WARN", "dbox", "connector config", det)
+        rc, out = cert("lmcert", "connector")
+        if rc in (0, 9, 10):
+            R.add({0: "PASS", 9: "WARN"}.get(rc, "FAIL"), "dbox", "connector version", last(out),
+                  "py -3 sc_cert_win.py lmcert connector fetch (D-BOX's Motion Core 11.6.0 -> connector 1.0.0.20036; "
+                  "7-Zip; elevated, game closed), or Motion Bridge Control's Get connector from D-BOX…; with a working "
+                  "copy saved on this PC: lmcert repair")
     pipe = winproc.scan(*PIPELINE)
     held = winproc.listening("tcp", C.PORT_CAPTURE_TCP)
     who = winproc.owner("tcp", C.PORT_CAPTURE_TCP) if held else ""
@@ -113,24 +144,17 @@ def main(argv):
           "py -3 sc_cert_win.py lmcert status; after a game/D-BOX update: lmcert repair (elevated)")
     ok, det = C.desc_check(C.server_desc_path(os.path.join(HERE, C.SERVER_SCRIPT), H))
     R.add("PASS" if ok else "FAIL", "cert", C.DESC_FILE, det, "Install-SCMotion.ps1 -Apply (installs it with the scripts)")
-    # simhub
-    R.add("PASS" if os.path.isfile(os.path.join(SIMHUB_DIR, "SimHubWPF.exe")) else "FAIL", "simhub", "SimHub",
-          SIMHUB_DIR, "install SimHub or set SC_SIMHUB_DIR")
+    # simhub (YawVR only: SimHub is not used, its rows are skipped; VM test 2026-12-02 showed a FAIL there)
     try:
-        import scm_simdef as SD
-        sp = SD.Place(None, SIMHUB_DIR, os.environ.get("LOCALAPPDATA") or os.path.join(H, "AppData", "Local"),
-                      scripts_dir=HERE)
-        ok, det = SD.check_registered(sp)
-        R.add("PASS" if ok else "FAIL", "simhub", "game definition 'Star Citizen'", det,
-              "Install-SCMotion.ps1 -Apply (step 8), with SimHub closed")
-        sev, det = SD.active_game_text(SIMHUB_DIR)
-        R.add(sev, "simhub", "active game", det, "SimHub: game list (top left) -> Star Citizen")
-    except ImportError:
-        R.add("FAIL", "simhub", "game definition 'Star Citizen'", "scm_simdef.py not installed",
-              "Install-SCMotion.ps1 -Apply (step 6)")
-    dll = os.path.join(SIMHUB_DIR, "SCHaptics.dll")
-    R.add("PASS" if os.path.isfile(dll) else "WARN", "simhub", "SC Haptics plugin", "installed" if os.path.isfile(dll)
-          else "SCHaptics.dll missing (motion works, shakers do not)", "Install-SCMotion.ps1 -Apply (step 9)")
+        import scm_output
+        simhub_used = "simhub" in scm_output.installed()
+    except Exception:  # noqa: BLE001  older install without the output module: SimHub as before
+        simhub_used = True
+    if simhub_used:
+        simhub_rows(R)
+    else:
+        R.add("INFO", "simhub", "SimHub", "not one of your motion outputs (YawVR only): game definition, active game "
+              "and SC Haptics plugin not checked")
     cfg = os.path.join(H, "sc_haptics", "effects.json")
     if os.path.isfile(cfg):
         ok, det = C.json_ok(cfg)
@@ -148,10 +172,16 @@ def main(argv):
     lnk = os.path.join(os.environ.get("APPDATA", H), "Microsoft", "Windows", "Start Menu", "Programs",
                        "Start StarCitizen - Motion Enabled.lnk")
     if os.name == "nt":
-        R.add("PASS" if os.path.isfile(lnk) else "WARN", "launch", "Start menu entry", lnk, "Install-SCMotion.ps1 -Apply (step 11)")
         clnk = os.path.join(os.environ.get("APPDATA", H), "Microsoft", "Windows", "Start Menu", "Programs",
-                            "Star Citizen Motion - Control window.lnk")
-        R.add("PASS" if os.path.isfile(clnk) else "WARN", "launch", "control window entry", clnk,
+                            "Motion Bridge Control.lnk")
+        if os.path.isfile(clnk):     # 0.3.1: Motion Bridge Control is the one entry
+            R.add("WARN" if os.path.isfile(lnk) else "PASS", "launch", "one Start menu entry",
+                  ("old entry still there: %s (two launchers can fight over the bridge)" % lnk) if os.path.isfile(lnk)
+                  else "Motion Bridge Control only (terminal launcher: Start-SCMotion.cmd in the install folder)",
+                  "open Motion Bridge Control once, or Install-SCMotion.ps1 -Apply (moves it out)" if os.path.isfile(lnk) else "")
+        else:
+            R.add("PASS" if os.path.isfile(lnk) else "WARN", "launch", "Start menu entry", lnk, "Install-SCMotion.ps1 -Apply (step 11)")
+        R.add("PASS" if os.path.isfile(clnk) else "WARN", "launch", "Motion Bridge Control entry", clnk,
               "Install-SCMotion.ps1 -Apply (step 13; optional, needs PySide6)")
     # runtime
     game = winproc.scan("starcitizen.exe")

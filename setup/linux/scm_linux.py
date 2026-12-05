@@ -29,6 +29,19 @@ LUG_WINEDIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, 
 DESKTOP = os.path.join(HOME, ".local", "share", "applications", "sc-start-motion.desktop")
 DESKTOP_CLEAN = os.path.join(HOME, ".local", "share", "applications", "sc-motion-clean.desktop")
 LIVE_REL = os.path.join("drive_c", "Program Files", "Roberts Space Industries", "StarCitizen", "LIVE")
+SC_REL = os.path.dirname(LIVE_REL)
+# game channels: any installed build counts (someone with only PTU must not be told to install LIVE)
+CHANNELS = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
+
+
+def game_builds(prefix):
+    """[(channel, folder)] of installed Star Citizen builds in a LUG prefix, LIVE first."""
+    out = []
+    for ch in CHANNELS:
+        d = os.path.join(prefix, SC_REL, ch)
+        if os.path.isfile(os.path.join(d, "Bin64", "StarCitizen.exe")):
+            out.append((ch, d))
+    return out
 
 GAME_EXE = "starcitizen.exe"
 LAUNCHER_EXE = "rsi launcher.exe"
@@ -86,7 +99,7 @@ def find_game_prefixes():
         rp = os.path.realpath(p)
         if rp not in seen:
             seen[rp] = {"path": os.path.abspath(p), "sources": [],
-                        "live": os.path.isfile(os.path.join(p, LIVE_REL, "Bin64", "StarCitizen.exe")),
+                        "live": bool(game_builds(p)), "builds": [ch for ch, _ in game_builds(p)],
                         "dbox": os.path.isfile(os.path.join(p, "drive_c", "ProgramData", "D-BOX", "Gaming",
                                                             "LiveMotion", "LiveMotionConnector", "dbxLive64.dll"))}
         if src not in seen[rp]["sources"]:
@@ -114,7 +127,7 @@ def choose_game_prefix(option=None):
 
 def suggested_prefix(cands):
     """Index of the prefix most likely to be the one in use: named by LUG-Helper's own config,
-    has the D-BOX connector, has LIVE installed."""
+    has the D-BOX connector, has a game build (any channel) installed."""
     def score(x):
         return (4 if "LUG-Helper winedir.conf" in x["sources"] else 0) + (2 if x["dbox"] else 0) + \
                (1 if x["live"] else 0) + (1 if "sc_start.py default" in x["sources"] else 0)
@@ -122,8 +135,8 @@ def suggested_prefix(cands):
 
 
 def describe_prefix(x):
-    return "%s\n       [%s]  LIVE %s, D-BOX connector %s" % (
-        x["path"], ", ".join(x["sources"]), "yes" if x["live"] else "no", "yes" if x["dbox"] else "no")
+    return "%s\n       [%s]  game build %s, D-BOX connector %s" % (
+        x["path"], ", ".join(x["sources"]), ", ".join(x.get("builds") or []) or "none", "yes" if x["dbox"] else "no")
 
 
 def pick_game_prefix(option=None, force_menu=False):

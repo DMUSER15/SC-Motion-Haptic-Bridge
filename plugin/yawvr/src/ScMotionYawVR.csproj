@@ -14,7 +14,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <AssemblyName>ScMotionYawVR</AssemblyName>
     <RootNamespace>StarCitizenHaptics</RootNamespace>
-    <Version>0.1.1</Version>
+    <Version>0.3.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -36,6 +36,7 @@
     <Compile Include="../../src/Effects.cs" Link="Shared/Effects.cs" />
     <Compile Include="../../src/MiniJson.cs" Link="Shared/MiniJson.cs" />
     <EmbeddedResource Include="default.yawglprofile" LogicalName="ScMotionYawVR.default.yawglprofile" />
+    <EmbeddedResource Include="vehicle_classes.json" LogicalName="ScMotionYawVR.vehicle_classes.json" />
     <EmbeddedResource Include="../../effects.default.json" LogicalName="ScMotionYawVR.effects.default.json" />
   </ItemGroup>
 

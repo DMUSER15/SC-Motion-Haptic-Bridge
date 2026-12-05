@@ -1,5 +1,123 @@
 # Changelog
 
+## 0.3.1-alpha.yawvr.4 (testing branch `yawvr-testing`, no release)
+
+> **Not tested on a YawVR simulator yet.** Everything below was checked in an emulated GameLink (a stand-in host that
+> loads the plugin like GameLink and feeds it test frames for every vehicle class), not on a seat. Emulator first,
+> then nobody in the seat, E-stop within reach.
+
+Everything in 0.3.0 (below: setup program, Motion Bridge Control, uninstaller, connector 1.0.0.20036 support), plus
+the YawVR GameLink output.
+
+### One GameLink profile by default; multiple profiles only as an opt-in
+- GameLink plugin **0.3.0-untested**: the plain inputs (YawRate, PitchRate, RollRate, YawDelta, Heading, Surge, Sway,
+  Heave) carry the motion for every vehicle, as in yawvr.1–3, and GameLink's default profile is that single profile
+  again. Every class input (`Small_…` to `Ship3_…`) is 0. The input **Class** shows the vehicle's class
+  (1 Small, 2 Medium, 3 Large, 4 Gravlev, 5 Ground, 6 On Foot, 7–9 own ships) so you can check it in the Input Monitor.
+- **Multiple profiles (one set of rows per vehicle class) are an untested opt-in**: Motion Bridge Control → Motion
+  output card → **Use multiple profiles…**. It warns first and needs a typed `YES`: **rows made for one class may not
+  suit another and can give unexpected motion that may be quite intense.** Then only the class inputs carry motion
+  and the plain inputs are 0, so one profile never moves the seat twice. A starting per-class profile is written to
+  `sc-motion-profiles/gamelink/`, or make one from your own (Motion profiles → Create GameLink profile).
+- **Back to a single profile** on the same card rolls back at any time (the plugin follows within a second, with a
+  0.5 s fade); the single profile is written for GameLink's import. Command line:
+  `python3 setup/common/scm_yawvr.py profiles status|single|multiple`.
+- A profile made for the class inputs (plugin 0.2.x) keeps the seat still until you opt in: opt in, or reset the
+  profile to the default.
+
+### Test report
+- Motion output card → **YawVR test report…**: twelve checks (plugin loads, Connected / Active, directions,
+  vibration, yaw, the Class input, multiple profiles, fades, own-ship slot, back to a single profile, GameLink
+  stability, output switch), each *worked / did not work / not tried* with a note. It writes a zip with your
+  answers, the YawVR files, GameLink's logs and a Collect-logs zip, and opens the GitHub issue page: drag the zip in.
+  Nothing is sent by the program. Without the window: `python3 setup/common/scm_yawvr_report.py`.
+
+### Also
+- Verifier `--last-session` with D-BOX connector 1.0.0.20036 no longer says FAIL for a session that worked; an old
+  error line in the connector's log is shown as old; new row "game started its D-BOX side".
+- **Windows installer steps renumbered:** step 14 is the uninstaller entry (as 0.3.0); the YawVR steps are now 15–17.
+
+## 0.3.0
+
+0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. The motion values do not change; the bridge (4.3.3 / 4.3.4) only finds the ship name in more cases. The version has no "-alpha" any more.
+
+### Setup program: Get connector from D-BOX on the Verify page (installer.6)
+- With a connector that does not work with the bridge (for example HaptiSync's 3.x), the Verify page showed a red row and Next stayed off, with no way to fix it there: the **Get connector from D-BOX…** button only existed in Motion Bridge Control, which you reach after the setup. The row is now amber ("needs you") with **Install 7-Zip** (when missing) and **Get connector from D-BOX…**; the page checks again afterwards. Linux: new `sc_motion_install.py connector-fetch` (runs `sc_lmcert.py connector fetch` for the chosen prefix).
+- The verifiers' fix text for the connector names `connector fetch` and the button.
+- `connector fetch` downloads again when d-box.com refuses Python's downloader (HTTP 403, seen on a fresh Windows): it then uses PowerShell (Windows) or curl.
+- Installing an add-on (for example the MFD from Motion Bridge Control) now also installs the Python modules it **requires** when they are missing (Windows: `pip install --user`, after the same confirmation; Linux: prints the package line). Before, the MFD installed but crashed at every start with "No module named PIL".
+
+### Uninstall, logs and verifier (installer.7)
+- **Logs survive an uninstall** unless you ask: the uninstaller asks "Also delete your logs?" (Enter = keep; `--remove-logs` for scripts). "Remove my settings" no longer deletes logs. On Windows, Collect logs now saves to `%LOCALAPPDATA%\sc-motion\collected-logs` (outside the program folder); zips an older version left in the program folder are moved there during uninstall.
+- Verifier `--last-session` with D-BOX connector 1.0.0.20036: "game connected" and "telemetry arriving" now PASS for its call style (they said FAIL although motion worked); an old error line in the connector's log no longer gives a WARN forever; new row "game started its D-BOX side" from Game.log.
+- Setup program: a program folder whose installer cannot report to the setup program (an older version, or a git copy on another branch) is now named on the Get ready page with **Use another folder…** (and **Replace with a fresh copy** for a downloaded copy), instead of the Checks page saying only "The installer gave no answer".
+- Uninstall now runs each installed add-on's own remove step before deleting the add-ons folder, so the MFD's Start menu entry "Start StarCitizen - Motion + MFD" (and its other entries) go too; the uninstaller also checks the all-users Start menu.
+
+### A working D-BOX connector for new users (installer.5)
+- HaptiSync's 3.x connector does not connect to the bridge (tested on Windows and on a Linux rig), so the tools now report 3.x as **FAIL**; `repair` keeps it as it is and says how to get a working version.
+- **Connector 1.0.0.20036** works with the bridge: the capture server now also answers this connector's call style. It is inside D-BOX's own still-public **Motion Core 11.6.0** download. New: `sc_lmcert.py connector fetch` (Windows: `sc_cert_win.py lmcert connector fetch`) and the button **Get connector from D-BOX…** in Motion Bridge Control (shown only when the connector check fails) download it from d-box.com, check its checksum, take the connector out with **7-Zip** and put it in place with a backup. We never host D-BOX's files. 7-Zip is needed only for this, not for the install.
+- **Collect logs** also takes the connector's own logs from D-BOX's LiveMotion folders and writes `dbox.txt`: the files there with size, date and a short checksum (certificates listed, never their content), the connector version, and on Windows D-BOX's registry entry for Star Citizen and the state of the three D-BOX services. Useful when the game never connects.
+- `tools/sc_fake_game.py --unary` tests the connection the way connector 1.0.0.20036 talks.
+- Docs: with the game running, the launcher asks keep / restart / quit (keep is the default: the game connects only once per session); use Collect logs for bug reports; download the zip from **Releases**, not the green Code button.
+- Build: GitHub Actions moved to their current versions.
+
+### No motion on Windows although every check passed: the D-BOX connector version (Windows tester)
+- The game loads D-BOX's connector `C:\ProgramData\D-BOX\Gaming\LiveMotion\StarCitizen\dbxLive64.dll`. On the tester's PC an old D-BOX game pack for Star Citizen had left version 1.1 there: the game never connected to the bridge (no motion, no shaker effects, no connector log), while the certificate, the capture server and the bridge all passed. Version 2.0.0.20040 in that place fixed it. HaptiSync's own 3.0 copy did not connect on that PC either.
+- New: `sc_lmcert.py connector` (Windows: `sc_cert_win.py lmcert connector`) names the version: PASS for 2.x, FAIL for 1.x, WARN for 3.x and unknown versions. Shown by the verifiers (`connector version`), the installers' footprint step, the terminal launcher and Motion Bridge Control's start-up steps (a note, never blocking), and in Collect logs' `summary.txt`.
+- `repair` replaces a 1.x connector with a 2.x copy found on the PC (a saved working copy, or HaptiSync's copy when that is 2.x), backup first. `connector install FILE` puts a 2.x file you were given in place. The working copy is kept in `sc-motion/connector-good` next to the vault, so `repair` can put it back after a D-BOX update.
+- `repair` and `connector install` also add the connector's log settings when they are missing (never overwritten), so the connector writes `LiveMotionConnector.log` next to the game.
+- Do not uninstall D-BOX HaptiSync for this: it can remove the whole `LiveMotion` folder.
+
+### Motion Bridge Control, uninstaller, release lines (installer.4)
+- **Motion Bridge Control** is the new name of the control window: Start menu entry, window title, Linux menu entry, setup program and messages. The old Start menu entry "Star Citizen Motion - Control window" (and the old Linux menu name) is replaced the first time the installer, the launcher or the window runs.
+- **Uninstaller (Windows)**: Settings → Apps → **Motion Bridge Control** → Uninstall, the Start menu entry **Uninstall Motion Bridge Control**, or **Uninstall…** on the setup program's first page. It lists what it will do and asks first; puts D-BOX's original certificate back in every copy that holds yours (a copy D-BOX never had is moved out), moves the SC Haptics plugin and the Star Citizen game definition out of SimHub (into `sc_motion_uninstall_backup`), removes the Start menu entries, the Apps entry and the program folders, and removes your settings only if you choose it. If D-BOX's or SimHub's part fails, the program stays so you can run it again. A git clone is never deleted. Installer step 14 writes the Apps entry; updates keep its version current.
+- **Release lines**: only X.Y.0 releases (0.3.0, 0.4.0 …) come with a setup program. Patch releases (0.3.1 …) are installed in place by Motion Bridge Control (Updates card) and the launcher. A newer X.Y.0 is not installed in place: the Updates card shows "needs its new setup program" with a button to its release page. The setup program installs exactly its own release (0.3.0's installs 0.3.0); run over an older line's install it offers **Upgrade** (fresh copy; effects, settings and logs kept). Testing builds (`…-alpha.installer.N`) are never offered to an install that follows the releases.
+- Connection test: the D-BOX row is now **D-BOX programs** and a grey note while the bridge listens (HaptiSync's programs normally run); amber only when the capture server cannot listen on port 61666. Edge, WebView2 and the RSI Launcher are no longer listed as D-BOX programs (only the program's name and path count, not its arguments).
+- Setup program: **Open Motion Bridge Control** on the Connection test and Done pages; the Connection test page says how to test without the game.
+- Motion Bridge Control, SimHub card: while SimHub's active game is not Star Citizen, it is checked again every 5 s (and with **Check SimHub's game again**), so the warning clears once you select Star Citizen (a fresh SimHub starts with its last game).
+
+### Setup program (Windows and Linux)
+- **SC-Motion-Setup.exe** (Windows) and **SC-Motion-Setup** (Linux) are attached to every X.Y.0 release from now on: download, double-click, press Next. No commands, no flags, no paths to type. They do not need Python to start; they install it if it is missing (Windows: winget) because the bridge runs on it.
+- **Get ready**: finds your install (the folder the installer saved, or `SC-Motion-Haptic-Bridge` in your home folder). Not installed: downloads the newest release, checks every file against its `release.json` and unpacks it. Installed: checks for an update and applies it with the same backups, platform-movement warning (type YES) and protected files as the control window (your `config/effects.json` is kept; git clones and downloaded folders both work). A downloaded folder whose own update code is too old can be replaced with a fresh copy (the old folder is kept). Testing-line installs stay on their testing branch.
+- **Checks**: Star Citizen, D-BOX HaptiSync Center, SimHub and the helper programs, each with a plain sentence and a button when something is missing: install the Python modules (pip), OpenSSL or the .NET SDK (Windows: winget; Linux: pacman, asks for your password), choose the RSI Launcher / SimHub folder / Star Citizen prefix from what was found or with a folder picker, open a download page, start the guided D-BOX or SimHub install (Linux), close SimHub, restart as administrator (Windows).
+- **Install**: runs the installer and shows every step live. A step that fails no longer hides the steps after it: they still run unless they need the failed one (then they say "not run, because step N failed"), and the failed steps are listed first with their fix button and the compiler's error lines (for the plugin build).
+- **Verify** runs the verifier and lists problems first. **Connection test**: a checklist that turns green by itself while you start the bridge and the game: capture server listening, bridge and SimHub running, game connected on port 61666, motion frames arriving, and whether D-BOX's own programs are running (they can restore their connector settings or certificate).
+- **Connection test without the game**: `tools/sc_fake_game.py` (also a button on the Connection test page) connects to the running bridge exactly like the game's connector: reads D-BOX's connector settings and the certificate it trusts, then TCP, TLS handshake, identification and a few seconds of telemetry, each stage PASS / FAIL with the likely cause (no capture server, certificate copies that differ from yours, another program on the port). It never reports a pilot seat, so nothing moves; `--motion` / `--replay FILE` send a moving pilot for bench tests with the rig off.
+- **Clearer pages** (installer.3): every page lists only its own steps, and every required row must be green before Next. **Amber** = needs you (a button fixes it), **grey** = a note that never blocks, **blue** = working, **red** only when something broke (each red row has its own Report a problem button). Checks no longer lists the install steps; Install lists only those, broken ones first.
+- **Downloads on a fresh Windows** (installer.3): the setup program failed with "CERTIFICATE_VERIFY_FAILED … unable to get local issuer certificate" on a Windows that had never opened GitHub in a browser, and visiting GitHub did not help (Python's own reading of the certificate store misses the roots Windows adds later). It now checks certificates through Windows itself, with a bundled certificate list as a fallback; the bridge's update check does the same.
+- **.NET SDK** is a check of its own (installer.3), with an "Install the .NET 8 SDK" button. The .NET runtime that comes with SimHub brings a `dotnet.exe` without an SDK; that no longer counts, so the plugin build no longer fails later with "No .NET SDKs were found".
+- **Any Star Citizen channel** (installer.3): LIVE, PTU, EPTU, Tech-Preview or Hotfix all count as the installed game; the game build is only a note and never required. Someone with only PTU is no longer told to install LIVE.
+- **Report a problem** (every page): one zip with the setup log, the error logs, the newest verifier report and Motion Bridge Control's Collect logs zip, a summary of every check and step, then a new GitHub issue with version, system, install type and the failed steps filled in; the zip is shown so you can drag it onto the issue. Nothing is sent by the program itself. Home folder written as `~`, certificates and keys never included.
+- The installers themselves (`sc_install_win.py`, `sc_motion_install.py`): `apply` keeps going after a failed step as above and ends with a "NOT DONE" list (before, it stopped at the first failure and the plan printed later steps as TODO without saying why). New issue form (`bug.yml`) with the same fields.
+
+### Terminal launcher: a refused start is a notice
+- When the control window (or another launcher) already runs the motion pipeline, the terminal launcher says "NOT STARTED" and why, without the "Unexpected error" box, an error log or a misleading "bridge and capture server stopped" line.
+
+### Capture server guard
+- With Star Citizen running and a capture server already up, **Start / Restart motion** no longer stop it: the bridge card asks **Keep capture server** (only the bridge and add-ons start again; the game stays connected) or **Restart everything…**. The game does not reconnect to a new capture server, so a restart there meant no motion until the game was restarted. **Stop motion** and closing the window while the game runs say so before they stop anything (closing defaults to No). An update check that cannot reach GitHub is a note in the window, no longer an error-log entry. The terminal launcher asks the same (`[k]eep / [r]estart / [q]uit`; no terminal: keep; `SC_START_CAPTURE_WITH_GAME`).
+
+### One control window at a time; motion kept on failures
+- Opening the control window a second time used to stop the first window's bridge and capture server as "leftovers"; the first window then reported "The bridge stopped during play" and the game lost its motion connection (found by a Windows tester). Now the window and the terminal launcher run the pipeline one at a time (`lm_capture/launch/pipeline.lock`): a second window does not open and brings the open one to the front, and the terminal launcher refuses while the window runs (and the other way round). If something else stops the window's bridge (`sc_start.py stop`), the window says which program stopped it instead of reporting a crash.
+- A bridge start or restart that fails while Star Citizen runs now stops only the bridge and the add-ons; the capture server the game is connected to keeps running.
+- Terminal launcher (Linux): after **[k]eep** the capture server, the launcher stopped the bridge about 5 s later with an error (the kept server was not watched correctly). Fixed.
+- Terminal launcher (Windows): now asks the same keep / restart / quit question when Star Citizen is running and a capture server is up (it always restarted it).
+- No more "note: the bridge is not answering (not running)" right after the start: the window gives a bridge that has just started a few seconds to answer before the RSI Launcher note.
+
+### Collect logs
+- **Collect logs** on the Logs card copies every log (bridge, capture server, add-ons, SimHub, error logs, verifier reports, the game's `LiveMotionConnector.log` and `Game.log`) and a status summary into `logs/` in the bridge folder, as a folder and a `.zip` to attach to a bug report, and opens the folder. Certificates and keys are never collected; the files can contain your user name and game handle.
+
+### Bridge 4.3.3 / 4.3.4: the ship name when no enter-vehicle event came
+- Spawning straight into a seat (Arena Commander) or starting the bridge after sitting down sends no enter-vehicle event, so the bridge sent `SC_UnknownVehicle` (SimHub picked its default profile) until you left the seat and sat down again. The bridge now takes the ship id from the game's local telemetry (`vehicle.state.class_name`, when it is readable) as soon as you are seated, records it like an enter-vehicle event (vehicles file, size / kind from the next vehicle frame) and keeps it until you leave the seat. Read in its own thread with `scripts/sclt.py`; never delays motion output. `LM_LT=0` turns it off. No motion values change.
+- 4.3.4: the bridge log says when the game's local-telemetry stream opens and when an open stream is lost, and once when it cannot connect yet (game not started, or local telemetry off); retries are not logged.
+
+### Local telemetry (Linux)
+- The game card shows the game's local-telemetry switches (sc-launch.sh line for 4.10.3, user.cfg line for 5.0), and while the game runs whether port 2942 is open. A **Local telemetry** tick box keeps both switches in place (put back before every launcher start after a LUG-Helper update; dated backups, `bash -n` check) or removes them. Terminal: `scripts/sc_lt_setup.py status|on|off|check`; the launcher prints the same checks before the RSI Launcher starts.
+- `scripts/sclt.py`: reads the stream with field names (our own schema `scripts/sc_lt.proto`), `probe | watch | decode | fields`.
+- The local-telemetry switch in `user.cfg` now goes into the file the game already has, in any letter case (`USER.cfg` or `user.cfg`: two different files on Linux, and Wine may load either). Before, a second `user.cfg` could be written next to an existing `USER.cfg`.
+
+### YawVR testers
+- The YawVR output is tested separately on the `yawvr-testing` branch and is not part of this release. When you come from a YawVR testing version (0.2.2-alpha.yawvr.1 / .2), its tap file `taps.d/yawvr.json` is moved to `taps.d/motion/` before every bridge start and by every update and rollback, so this version never sends it motion next to SimHub (a second copy is renamed, never deleted).
+
 ## 0.2.3-alpha.yawvr.3 (testing branch `yawvr-testing`, no release)
 
 > **Not tested on a YawVR simulator yet.** Checked in YawVR GameLink on a clean Windows 11 PC (virtual machine) without a seat: the plugin loads, GameLink lists "Star Citizen (SC Motion Bridge)", and simulated Star Citizen telemetry moves the inputs in GameLink's Input Monitor in the expected directions. The first-run rules of 0.2.3-alpha.yawvr.1 still apply ([docs/YAWVR.md](docs/YAWVR.md)).

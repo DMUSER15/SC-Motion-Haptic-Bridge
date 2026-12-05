@@ -1,4 +1,5 @@
-"""MFD add-on card: status, Restart MFD, which surfaces start, the configurator, and Install MFD /
+"""Old MFD 0.4 add-on card (DEPRECATED: replaced by MFD2, p_mfd2.py; hidden while MFD2 is installed):
+status, Restart MFD, which surfaces start, the configurator, and Install MFD /
 Update MFD. Shown when the add-on is installed or can be installed (a clone at the mfd_source setting or
 the catalog entry in addons/catalog.json).
 
@@ -59,6 +60,9 @@ class Panel(Base):
         return self.offer_cache
 
     def visible_for(self, snap):
+        # MFD2 replaces this card: with MFD2 installed the MFD card is MFD2's (p_mfd2.py)
+        if self.control.mfd2_info().get("installed"):
+            return False
         return bool(self._info().get("installed")) or bool(self._offer().get("source"))
 
     @staticmethod

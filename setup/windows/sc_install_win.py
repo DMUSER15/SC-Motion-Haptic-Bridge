@@ -15,11 +15,13 @@ apply asks once (Enter = the saved choice, else simhub); --select asks again.
 
 First the install locations are found and assigned (winlocate.py looks at the environment
 variables, the saved choice, Windows' installed-programs list and the usual folders on every
-fixed drive). With several RSI Launchers, LIVE folders or SimHubs, apply shows a numbered menu
+fixed drive). With several RSI Launchers or SimHubs, apply shows a numbered menu
 (Enter = the pre-selected one); --select shows the menus again to change a saved choice.
 apply changes nothing until every dependency is DONE:
-  D1 prereqs       Python modules grpcio + protobuf, openssl.exe
-  D2 star-citizen  RSI Launcher (required); Star Citizen LIVE folder (shown; only used for checks)
+  D1 prereqs       Python modules grpcio + protobuf, openssl.exe. 7-Zip is NOT needed here: only for
+                    sc_cert_win.py lmcert connector fetch (a PC without a working connector; step 7 names it)
+  D2 star-citizen  RSI Launcher (required); a Star Citizen game build, any channel (LIVE, PTU, EPTU,
+                   TECH-PREVIEW, HOTFIX; shown, only used for checks, never required)
   D3 dbox          D-BOX HaptiSync Center installed (connector in C:\\ProgramData\\D-BOX\\...)
   D4 simhub        SimHub installed
   D5 descriptor    scripts\\motion_desc.bin in this repository (the capture server's schema,
@@ -27,6 +29,9 @@ apply changes nothing until every dependency is DONE:
   D6 gamelink      only for yawvr / both: YawVR GameLink installed (Steam app 3376270), its
                    folder holding YawGLAPI.dll. env SC_GAMELINK_DIR overrides
   D4 simhub is not needed (DONE) for yawvr only.
+  D7 dotnet-sdk    a .NET SDK (builds the SC Haptics plugin, step 9); a dotnet.exe without an SDK
+                   (e.g. from SimHub's .NET runtime) does not count. DONE without one when the
+                   plugin is already installed
 apply saves the locations in %APPDATA%\\sc-motion\\config.json (sc_start_win.py and
 sc_verify_win.py use them), then runs the steps:
    1 dbox-folder    ...\\LiveMotion\\StarCitizen = copy of LiveMotionConnector (missing files only)
@@ -48,23 +53,33 @@ sc_verify_win.py use them), then runs the steps:
                     closed. Afterwards select "Star Citizen" in SimHub's game list once.
    9 plugin         SCHaptics.dll in the SimHub folder (built with dotnet, or copied from Linux)
   10 effects        %USERPROFILE%\\sc_haptics\\effects.json (+ effects.default.json)
-  11 shortcut       Start menu entry "Start StarCitizen - Motion Enabled" (the launcher checks
+  11 shortcut       0.3.1: the terminal launcher %USERPROFILE%\\sc-motion\\Start-SCMotion.cmd; the old Start menu
+                    entry "Start StarCitizen - Motion Enabled" is only made when this copy has no control
+                    window (gui\\), and moved out of the Start menu once the control window entry (step 13)
+                    exists: one entry, so two launchers never fight over the bridge (the launcher checks
                     for updates of this repository folder, saved with the locations)
   12 motion-hw      OPTIONAL motion hardware choice, never a dependency (any platform SimHub
                     supports works; connect it in SimHub as usual): none (default) / thanos
                     (example; on Windows its COM port is a normal Windows port, nothing to set up)
                     / other. apply asks once and saves it; --select asks again.
-  13 control-window Start menu entry "Star Citizen Motion - Control window" (gui\\sc_control.py of
+  13 control-window Start menu entry "Motion Bridge Control" (gui\\sc_control.py of
                     this repository folder, started with pythonw.exe), after installing PySide6
                     for your user with pip if it is missing (about 200 MB). The terminal launcher
                     (step 11) works without it.
-  14 yawvr-plugin  yawvr / both: plugin\\yawvr built with dotnet against GameLink's YawGLAPI.dll,
+  14 uninstall      Settings -> Apps entry "Motion Bridge Control" (with its version) and the Start menu
+                    entry "Uninstall Motion Bridge Control": both run %USERPROFILE%\\sc-motion\\sc_uninstall_win.py
+                    (asks first; puts D-BOX's certificate files back, removes the plugin, the game
+                    definition, the Start menu entries and the program files)
+  15 yawvr-plugin  yawvr / both: plugin\\yawvr built with dotnet against GameLink's YawGLAPI.dll,
                     copied into GameLink's Gameplugins folder (GameLink closed)
-  15 yawvr-tap     yawvr / both: %APPDATA%\\sc-motion\\taps.d\\motion\\yawvr.json (UDP 61705, motion tap);
+  16 yawvr-tap     yawvr / both: %APPDATA%\\sc-motion\\taps.d\\motion\\yawvr.json (UDP 61705, motion tap);
                     without YawVR an old tap file is renamed aside
-  16 motion-output the active motion output (motion_output.json) is an installed one
-  Steps 8, 9 and 10 are skipped (INFO) when SimHub is not chosen.
+  17 motion-output the active motion output (motion_output.json) is an installed one
+  Steps 8, 9 and 10 are skipped (INFO) when SimHub is not chosen. 16 and 17 wait for a failed 15.
 Then: py -3 %USERPROFILE%\\sc-motion\\sc_verify_win.py
+A failed step does not stop the others: only the steps that need it are SKIPPED (and say which
+step they wait for); the end lists every step that is NOT DONE. With SCM_EVENTS=1 every row and
+result is also printed as an "@@SCM {json}" line for the setup program (setup/wizard).
 
 Steps 1 and 7 write under C:\\ProgramData\\D-BOX and may need an elevated PowerShell.
 apply refuses while StarCitizen.exe runs. Exit codes: 0 all DONE, 1 usage, 2 game running,
@@ -108,6 +123,34 @@ CMD = os.path.join(INSTALL, "Start-SCMotion.cmd")
 PIP = "py -3 -m pip install --user grpcio protobuf"
 OPENSSL = "winget install -e --id ShiningLight.OpenSSL.Light   (then open a new PowerShell)"
 ADMIN = "run Install-SCMotion.ps1 -Apply from an elevated PowerShell (Run as administrator)"
+RSI_URL = "https://robertsspaceindustries.com/download"
+DBOX_URL = "https://www.d-box.com/en/software-downloads"
+SIMHUB_URL = "https://www.simhubdash.com"
+CLOSE_SIMHUB = {"action": "close", "program": "simhub", "label": "Close SimHub"}
+# steps that need another step (apply: a failed step SKIPs only these; IN-1 / YG-2)
+NEEDS = {2: (1,), 7: (4, 5, 6), 11: (6,), 13: (6,), 14: (6,), 16: (15,), 17: (15, 16)}
+
+
+def dotnet():
+    """dotnet.exe: on PATH, or where the .NET SDK installer puts it (a PATH change made by
+    winget during this run is not visible to this process yet)."""
+    p = shutil.which("dotnet")
+    if p:
+        return p
+    for base in (PF, os.environ.get("ProgramW6432", PF)):
+        c = os.path.join(base, "dotnet", "dotnet.exe")
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+def dotnet_sdk():
+    """dotnet.exe that has at least one SDK (a runtime-only dotnet.exe cannot build), or None."""
+    p = dotnet()
+    return p if C.dotnet_sdks(p) else None
+
+
+DOTNET_FIX = {"action": "winget", "id": "Microsoft.DotNet.SDK.8", "label": "Install the .NET 8 SDK"}
 
 
 def files_to_install():
@@ -117,7 +160,8 @@ def files_to_install():
         if n in M.LINUX_ONLY:
             continue
         out[n] = os.path.join(REPO, "scripts", n)
-    for p in ("winproc.py", "winlocate.py", "sc_cert_win.py", "sc_start_win.py", "sc_verify_win.py", "winshortcut.py"):
+    for p in ("winproc.py", "winlocate.py", "sc_cert_win.py", "sc_start_win.py", "sc_verify_win.py", "winshortcut.py",
+              "sc_uninstall_win.py"):
         out[p] = os.path.join(HERE, p)
     for p in ("scm_common.py", "scm_checks.py", "scm_motion_hw.py", "scm_simdef.py", "scm_update.py",
               "scm_ports.py", "scm_proc.py"):
@@ -152,7 +196,8 @@ def writable(fn):
         try:
             return fn()
         except PermissionError as e:
-            return False, "permission denied (%s): %s" % (e.filename, ADMIN)
+            return False, C.hint("permission denied (%s): %s" % (e.filename, ADMIN),
+                                 {"action": "elevate", "label": "Run the setup as administrator"})
     return wrap
 
 
@@ -161,21 +206,26 @@ def s_prereqs():
     mods = C.python_modules()
     miss = [m for m, v in mods.items() if v is None]
     o = C.find_openssl()
-    msg = []
+    msg, fixes = [], []
     if miss:
         msg.append("Python modules missing (%s): %s" % (", ".join(miss), PIP))
+        fixes.append({"action": "pip", "packages": ["grpcio", "protobuf"], "label": "Install the Python modules"})
     if not o:
         msg.append("openssl.exe missing: " + OPENSSL)
-    return ("BLOCKED", "; ".join(msg)) if msg else ("DONE", "grpc %s, protobuf %s, %s" % (
+        fixes.append({"action": "winget", "id": "ShiningLight.OpenSSL.Light", "label": "Install OpenSSL"})
+    return ("BLOCKED", C.hint("; ".join(msg), *fixes)) if msg else ("DONE", "grpc %s, protobuf %s, %s" % (
         mods["grpc"], mods["google.protobuf"], o))
 
 
 def s_launcher():
     path, how, cands, problem = LOC["rsi_launcher"]
     if not path:
-        return "BLOCKED", problem + ("" if cands else " (install the RSI Launcher, or use --rsi-launcher)")
+        return "BLOCKED", C.hint(problem + ("" if cands else " (install the RSI Launcher, or use --rsi-launcher)"),
+                                 {"action": "pick", "kind": "rsi_launcher", "label": "Choose the RSI Launcher"},
+                                 None if cands else {"action": "url", "url": RSI_URL, "label": "Download the RSI Launcher"})
     lpath, lhow, lcands, lproblem = LOC["live_dir"]
-    live = ("; LIVE %s (%s)" % (lpath, lhow)) if lpath else ("; LIVE: %s (only used for checks)" % lproblem)
+    live = ("; game %s %s (%s)" % (WL.channel_of(lpath), lpath, lhow)) if lpath else \
+        "; no Star Citizen game build found yet (not needed for the setup)"
     return "DONE", "%s (%s)%s" % (path, how, live)
 
 
@@ -183,7 +233,8 @@ def s_dbox():
     ok, det = C.connector_state(DRIVE)
     if ok:
         return "DONE", det
-    return "BLOCKED", det + ". Install D-BOX HaptiSync Center (docs/INSTALL-WINDOWS.md), or if it was there before an update: lmcert repair"
+    return "BLOCKED", C.hint(det + ". Install D-BOX HaptiSync Center (docs/INSTALL-WINDOWS.md), or if it was there before an update: lmcert repair",
+                             {"action": "url", "url": DBOX_URL, "label": "Download D-BOX HaptiSync Center"})
 
 
 def s_folder():
@@ -208,8 +259,10 @@ def s_port():
     who = winproc.owner("tcp", C.PORT_CAPTURE_TCP)
     if who.lower().startswith(tuple(n.lower() for n in C.SERVER_NAMES)):
         return "DONE", "held by our capture server (%s)" % who
-    return "BLOCKED", ("port 61666 is held by %s. If it is D-BOX's Motion Engine, set its service "
-                       "to Manual and stop it (docs/INSTALL-WINDOWS.md, 'Port 61666')" % (who or "another program"))
+    return "BLOCKED", C.hint("port 61666 is held by %s. If it is D-BOX's Motion Engine, set its service "
+                             "to Manual and stop it (docs/INSTALL-WINDOWS.md, 'Port 61666')" % (who or "another program"),
+                             {"action": "doc", "doc": "docs/INSTALL-WINDOWS.md", "section": "Port 61666",
+                              "label": "Show how to free the port"})
 
 
 def s_orig():
@@ -256,6 +309,12 @@ def s_footprint():
             return "BLOCKED", "needs step %d" % n
     rc, out = cert_tool("lmcert", "check")
     if rc in (0, 9):
+        crc, cout = cert_tool("lmcert", "connector")
+        if crc == 10 and last(cout).endswith(" repair"):
+            return "TODO", last(cout)          # repair puts the working copy saved on this PC back
+        if crc in (9, 10):
+            z = C.sevenzip_note() if crc == 10 else ""
+            return "DONE", last(out) + "; " + last(cout) + ((" " + z) if z else "")
         return "DONE", last(out)
     state, det = C.footprint_todo(DRIVE, CRT, "lmcert repair")
     if state == "TODO":
@@ -268,7 +327,9 @@ def s_simhub():
         return "DONE", "not needed (motion outputs: YawVR only)"
     path, how, cands, problem = LOC["simhub_dir"]
     if not path:
-        return "BLOCKED", problem + ("" if cands else " (install SimHub, or use --simhub-dir)")
+        return "BLOCKED", C.hint(problem + ("" if cands else " (install SimHub, or use --simhub-dir)"),
+                                 {"action": "pick", "kind": "simhub_dir", "label": "Choose the SimHub folder"},
+                                 None if cands else {"action": "url", "url": SIMHUB_URL, "label": "Download SimHub"})
     others = [x["path"] for x in cands if os.path.normcase(x["path"]) != os.path.normcase(path)]
     return "DONE", "%s (%s)%s" % (path, how, ("; also found, not used: " + ", ".join(others)) if others else "")
 
@@ -285,7 +346,7 @@ def s_simdef():
         return "BLOCKED", "needs D4"
     st, det = SD.state(simdef_place())
     if st == "TODO" and winproc.scan("simhubwpf.exe"):
-        return "BLOCKED", "SimHub is running; close it, then apply again (%s)" % det
+        return "BLOCKED", C.hint("SimHub is running; close it, then apply again (%s)" % det, CLOSE_SIMHUB)
     return st, det
 
 
@@ -298,11 +359,11 @@ def s_plugin():
     src = os.path.join(REPO, "plugin", "src", "SCHaptics.csproj")
     if not os.path.isfile(src):
         return "BLOCKED", "plugin source not in the repository"
-    if not shutil.which("dotnet"):
-        return "BLOCKED", ("dotnet SDK missing (winget install Microsoft.DotNet.SDK.8), or copy the "
-                           "SCHaptics.dll built on Linux into %s with SimHub closed" % SIMHUB_DIR)
+    if not dotnet_sdk():
+        return "BLOCKED", C.hint("no .NET SDK (winget install Microsoft.DotNet.SDK.8), or copy the "
+                                 "SCHaptics.dll built on Linux into %s with SimHub closed" % SIMHUB_DIR, DOTNET_FIX)
     if winproc.scan("simhubwpf.exe"):
-        return "BLOCKED", "SimHub is running; close it"
+        return "BLOCKED", C.hint("SimHub is running; close it", CLOSE_SIMHUB)
     return "TODO", "dotnet build + copy SCHaptics.dll into SimHub"
 
 
@@ -310,16 +371,32 @@ def a_plugin():
     proj = os.path.join(REPO, "plugin", "src", "SCHaptics.csproj")
     shd = SIMHUB_DIR.rstrip("\\/") + os.sep
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1")
-    r = subprocess.run(["dotnet", "build", proj, "-c", "Release", "-p:SimHubDir=" + shd],
+    r = subprocess.run([dotnet_sdk() or dotnet(), "build", proj, "-c", "Release", "-p:SimHubDir=" + shd],
                        capture_output=True, text=True, env=env)
     if r.returncode:
-        print("\n".join("      " + x for x in (r.stdout + r.stderr).strip().splitlines()[-15:]))
-        return False, "dotnet build failed"
+        lines = (r.stdout + r.stderr).strip().splitlines()
+        print("\n".join("      " + x for x in lines[-15:]))
+        errs = [x.strip() for x in lines if ": error " in x]
+        return False, C.hint("dotnet build failed" + (": " + errs[0][-200:] if errs else ""),
+                             output=(errs[:10] or lines[-15:]))
     built = glob.glob(os.path.join(REPO, "plugin", "src", "bin", "Release", "*", "SCHaptics.dll"))
     if not built:
         return False, "build output SCHaptics.dll not found"
     shutil.copyfile(built[0], os.path.join(SIMHUB_DIR, "SCHaptics.dll"))
     return True, "installed %s" % built[0]
+
+
+def s_dotnet():
+    """D7: the SC Haptics plugin is built on this PC, so a .NET SDK is needed (user decision
+    2026-12-01: required when SimHub is an output; the setup program installs it with one button)."""
+    if os.path.isfile(os.path.join(SIMHUB_DIR or "", "SCHaptics.dll")):
+        sdks = C.dotnet_sdks(dotnet())
+        return "DONE", ".NET SDK %s" % sdks[-1] if sdks else "not needed now: SCHaptics.dll is already installed"
+    sdks = C.dotnet_sdks(dotnet())
+    if sdks:
+        return "DONE", ".NET SDK %s" % sdks[-1]
+    why = ("Only the .NET runtime is installed (%s), not the SDK." % dotnet()) if dotnet() else "Not installed."
+    return "BLOCKED", C.hint("%s The SDK builds the SC Haptics plugin for SimHub." % why, DOTNET_FIX)
 
 
 def s_effects():
@@ -342,23 +419,45 @@ def a_effects():
     return True, "written (%s)" % ("your tuned config/effects.json" if os.path.isfile(tuned) else "defaults")
 
 
+def has_control_window():
+    return os.path.isfile(os.path.join(REPO, "gui", "sc_control.py"))
+
+
 def s_shortcut():
     if not IS_WIN:
         return "INFO", "Windows only"
+    if has_control_window():
+        if not os.path.isfile(CMD):
+            return "TODO", "write the terminal launcher %s" % CMD
+        if os.path.isfile(LNK):
+            return "TODO", ("move the old Start menu entry %s out (the control window, step 13, is the Start menu "
+                            "entry; done once that entry exists)" % LNK)
+        return "DONE", "terminal launcher %s (no Start menu entry: the control window is the one entry)" % CMD
     if os.path.isfile(LNK) and os.path.isfile(CMD):
         return "DONE", LNK
     return "TODO", "create %s" % LNK
 
 
-def a_shortcut():
+def write_cmd():
     with open(CMD, "w") as f:
         f.write('@echo off\r\nset SC_START_HOLD=1\r\n"%s" "%%~dp0sc_start_win.py" %%*\r\n' % sys.executable)
+
+
+def a_shortcut():
+    write_cmd()
+    if has_control_window():
+        import winshortcut
+        changed, text = winshortcut.remove_legacy_entry(INSTALL, REPO)
+        # before step 13 has made the control window entry the old one stays; step 13 moves it then
+        return True, text
+    # the Start menu folder is missing on a fresh profile (found by the clean-PC CI run, 2026-12-01)
+    os.makedirs(os.path.dirname(LNK), exist_ok=True)
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='%s'; "
           "$s.WorkingDirectory='%s'; $s.Description='Star Citizen motion pipeline, SimHub, then the RSI Launcher'; "
           "$s.Save()" % (LNK.replace("'", "''"), CMD.replace("'", "''"), INSTALL.replace("'", "''")))
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                       capture_output=True, text=True)
-    return os.path.isfile(LNK), (r.stdout + r.stderr).strip() or "created"
+                       capture_output=True, text=True, timeout=120)
+    return os.path.isfile(LNK), " ".join((r.stdout + r.stderr).split()) or "created"
 
 
 PYSIDE = "py -3 -m pip install --user PySide6"
@@ -374,7 +473,7 @@ def s_control():
         return "INFO", "Windows only (Linux: python3 gui/sc_control.py)"
     import winshortcut
     if not os.path.isfile(os.path.join(REPO, "gui", "sc_control.py")):
-        return "INFO", "no gui\\ in this repository folder (control window not part of this copy)"
+        return "INFO", "no gui\\ in this repository folder (Motion Bridge Control not part of this copy)"
     if not pyside_ok():
         return "TODO", "install PySide6 (%s), then the Start menu entry" % PYSIDE
     st, det = winshortcut.state(INSTALL, REPO, sys.executable)
@@ -390,7 +489,27 @@ def a_control():
             return False, "pip could not install PySide6 (see above); the terminal launcher still works. Later: " + PYSIDE
     changed, text = winshortcut.ensure_control_entry(INSTALL, REPO, sys.executable)
     st, det = winshortcut.state(INSTALL, REPO, sys.executable)
+    if st == "DONE":
+        moved, mtext = winshortcut.remove_legacy_entry(INSTALL, REPO)
+        if moved:
+            print("      " + mtext)
     return st == "DONE", text if changed else det
+
+
+def s_uninstall():
+    """Step 14: the entry in Settings -> Apps and the Start menu entry "Uninstall Motion Bridge Control"
+    (both run %USERPROFILE%\\sc-motion\\sc_uninstall_win.py, copied by step 6)."""
+    if not IS_WIN and not os.environ.get("SC_SCM_REG_STANDIN"):
+        return "INFO", "Windows only (Linux: the menu entry \"Star Citizen - Remove Motion Setup\")"
+    if not os.path.isfile(os.path.join(INSTALL, "sc_uninstall_win.py")):
+        return "TODO", "after step 6: the Settings -> Apps entry and the Start menu entry \"Uninstall Motion Bridge Control\""
+    import sc_uninstall_win as UN
+    return UN.entry_state(REPO, sys.executable)
+
+
+def a_uninstall():
+    import sc_uninstall_win as UN
+    return UN.register(REPO, sys.executable)
 
 
 def s_motion():
@@ -439,6 +558,7 @@ DEPS = [
     ("D4", "simhub", s_simhub),
     ("D5", "descriptor", s_desc),
     ("D6", "gamelink", s_gamelink),
+    ("D7", "dotnet-sdk", s_dotnet),
 ]
 STEPS = [
     (1, "dbox-folder", s_folder, writable(lambda: C.ensure_game_folder(DRIVE))),
@@ -454,10 +574,11 @@ STEPS = [
     (11, "shortcut", s_shortcut, a_shortcut),
     (12, "motion-hw", s_motion, None),
     (13, "control-window", s_control, a_control),
-    (14, "yawvr-plugin", s_yawplugin, lambda: YV.install_plugin(GL[0], GL[1])),
-    (15, "yawvr-tap", lambda: YV.tap_state("yawvr" in OUTPUTS),
+    (14, "uninstall", s_uninstall, a_uninstall),
+    (15, "yawvr-plugin", s_yawplugin, lambda: YV.install_plugin(GL[0], GL[1])),
+    (16, "yawvr-tap", lambda: YV.tap_state("yawvr" in OUTPUTS),
      lambda: YV.write_tap() if "yawvr" in OUTPUTS else YV.remove_tap()),
-    (16, "motion-output", lambda: YV.output_state(OUTPUTS), lambda: YV.fix_output(OUTPUTS)),
+    (17, "motion-output", lambda: YV.output_state(OUTPUTS), lambda: YV.fix_output(OUTPUTS)),
 ]
 
 
@@ -470,7 +591,7 @@ def resolve(opts, menu=False, force=False, outputs=None):
     OUTPUTS = O.choice_outputs(choice) if choice else O.installed(cfg)
     GL = YV.find_gamelink(cfg.get("gamelink_dir")) if "yawvr" in OUTPUTS else (None,) * 4 + ("",)
     for kind in ("rsi_launcher", "live_dir", "simhub_dir"):
-        ask = menu and (kind != "simhub_dir" or "simhub" in OUTPUTS)   # no SimHub menu for YawVR only
+        ask = menu and kind != "live_dir" and (kind != "simhub_dir" or "simhub" in OUTPUTS)  # no SimHub menu for YawVR only
         LOC[kind] = WL.choose(kind, getattr(opts, kind, None), menu=ask, force_menu=force and ask)
     RSI, LIVE, SIMHUB_DIR = LOC["rsi_launcher"][0], LOC["live_dir"][0], LOC["simhub_dir"][0]
     if SIMHUB_DIR is None:
@@ -487,6 +608,8 @@ def check(fn):
 def show_locations():
     for kind in ("rsi_launcher", "live_dir", "simhub_dir"):
         path, how, cands, problem = LOC[kind]
+        C.event("location", kind=kind, title=WL.KINDS[kind]["title"], path=path, how=how, problem=problem,
+                candidates=[{"path": x["path"], "sources": x["sources"]} for x in cands])
         print("%s found:" % WL.KINDS[kind]["title"])
         if not cands:
             print("  none")
@@ -507,19 +630,23 @@ def show_plan():
     for n, name, chk in DEPS:
         st, det = check(chk)
         dst.append(st)
+        C.emit_row("dep", n, name, st, det)
         print("  %-3s %-14s %-8s %s" % (n, name, st, det))
     print("Install steps:")
     states = []
     for n, name, chk, _ in STEPS:
         st, det = check(chk)
         states.append(st)
+        C.emit_row("step", n, name, st, det)
         print("  %-3s %-14s %-8s %s" % (n, name, st, det))
     print()
     if any(x != "DONE" for x in dst):
         print("RESULT: dependencies not met (%d of %d DONE); apply will change nothing until they are"
               % (dst.count("DONE"), len(dst)))
+        C.event("result", code=6, install_dir=INSTALL)
         return 6
     left = [x for x in states if x in ("TODO", "BLOCKED")]
+    C.event("result", code=0 if not left else 5, install_dir=INSTALL)
     print("RESULT: %s" % ("all steps DONE; next: py -3 \"%s\"" % os.path.join(INSTALL, "sc_verify_win.py")
                           if not left else "dependencies DONE; %d TODO, %d BLOCKED" % (states.count("TODO"), states.count("BLOCKED"))))
     return 0 if not left else 5
@@ -528,6 +655,8 @@ def show_plan():
 def do_apply(opts):
     if winproc.scan("starcitizen.exe"):
         print("REFUSED: StarCitizen.exe is running. Quit the game first.")
+        C.event("refused", why="game", detail="Star Citizen is running")
+        C.event("result", code=2)
         return 2
     out_choice, out_how = YV.choose_outputs(opts.outputs, WL.load(), menu=True, force_menu=opts.select)
     resolve(opts, menu=True, force=opts.select, outputs=out_choice)
@@ -537,7 +666,9 @@ def do_apply(opts):
         show_locations()
         print("Dependencies not met, nothing was changed:")
         for n, name, (st, det) in bad:
+            C.emit_row("dep", n, name, st, det)
             print("  %-3s %-14s %-8s %s" % (n, name, st, det))
+        C.event("result", code=6)
         return 6
     global MOTION_HW
     MOTION_HW, hw_how = MH.choose(opts.motion_hw, WL.load(), menu=True, force_menu=opts.select)
@@ -549,21 +680,13 @@ def do_apply(opts):
     vals["repo"] = REPO  # the launcher's update check updates this folder
     WL.save(vals)
     print("Locations assigned (saved in %s):" % WL.CONFIG)
-    print("  RSI Launcher: %s\n  LIVE:         %s\n  SimHub:       %s" % (RSI, LIVE or "(not found; only used for checks)", SIMHUB_DIR))
+    print("  RSI Launcher: %s\n  Game build:   %s\n  SimHub:       %s" % (
+        RSI, ("%s %s" % (WL.channel_of(LIVE), LIVE)) if LIVE else "(none found yet; not needed for the setup)", SIMHUB_DIR))
     print("  Motion hardware: %s (%s; optional)" % (MH.SHORT[MOTION_HW], hw_how))
     print("  Motion outputs:  %s (%s)" % (", ".join(O.NAMES[o] for o in OUTPUTS), out_how))
     if GL[0]:
         print("  YawVR GameLink:  %s" % GL[0])
-    for n, name, chk, act in STEPS:
-        st, det = check(chk)
-        if st == "TODO" and act:
-            print("  %-3s %-14s applying: %s" % (n, name, det))
-            ok, res = act()
-            print("  %-3s %-14s %s %s" % (n, name, "done:" if ok else "FAILED:", res))
-            if not ok:
-                print("Stopped at step %s. Nothing after it was changed." % n)
-                C.errlog_report("error", "installer step %s (%s) failed: %s" % (n, name, res))
-                break
+    C.apply_steps(STEPS, check, lambda act: act(), NEEDS)
     print()
     resolve(opts)
     return show_plan()

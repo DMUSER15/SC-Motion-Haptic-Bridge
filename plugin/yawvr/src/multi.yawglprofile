@@ -1,0 +1,1020 @@
+{
+  "GameName": "Star Citizen (SC Motion Bridge)",
+  "Name": "Multiple profiles per class (untested)",
+  "Components": [
+    {
+      "Constant": false,
+      "Input_index": 24,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 25,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 27,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 26,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 28,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 31,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 32,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 34,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 33,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 35,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 38,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 39,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 41,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 40,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 42,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 45,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 46,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 48,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 47,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 49,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 52,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 53,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 55,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 54,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 56,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 59,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 60,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 62,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 61,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 63,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 66,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 67,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 69,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 68,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 70,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 73,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 74,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 76,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 75,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 77,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 80,
+      "Output_index": 0,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": false,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 2,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 81,
+      "Output_index": 1,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 83,
+      "Output_index": 1,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 82,
+      "Output_index": 2,
+      "MultiplierPos": 0.25,
+      "MultiplierNeg": 0.25,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 15.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 84,
+      "Output_index": 2,
+      "MultiplierPos": 0.5,
+      "MultiplierNeg": 0.5,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": 10.0,
+      "Smoothing": 0.3,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 19,
+      "Output_index": 3,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    },
+    {
+      "Constant": false,
+      "Input_index": 20,
+      "Output_index": 4,
+      "MultiplierPos": 1.0,
+      "MultiplierNeg": 1.0,
+      "Offset": 0.0,
+      "Inverse": false,
+      "Limit": -1.0,
+      "Smoothing": 1.0,
+      "Enabled": true,
+      "Spikeflatter": {
+        "Enabled": false,
+        "Limit": 100.0,
+        "Strength": 0.5
+      },
+      "Deadzone": 0.0,
+      "Type": 0,
+      "Condition": [],
+      "Math": []
+    }
+  ],
+  "Effects": {
+    "EffectID": 1,
+    "InputID": 19,
+    "Multiplier": 1.0,
+    "Colors": [
+      {
+        "R": 0,
+        "G": 40,
+        "B": 120
+      },
+      {
+        "R": 120,
+        "G": 190,
+        "B": 255
+      },
+      {
+        "R": 255,
+        "G": 170,
+        "B": 40
+      },
+      {
+        "R": 255,
+        "G": 40,
+        "B": 0
+      }
+    ]
+  }
+}

@@ -1,12 +1,25 @@
 # Updates
 
-The launcher checks for a newer release every time you start it ("Start StarCitizen - Motion Enabled" on Linux and Windows). It looks at the newest release on GitHub, pre-releases included, before anything else starts.
+## Release lines: setup program for X.Y.0, updates in place for patches
+
+- **X.Y.0 releases** (0.3.0, 0.4.0, 1.0.0 …) come with a setup program (SC-Motion-Setup.exe / SC-Motion-Setup) on their release page. They may add install steps (a new prerequisite, a Start menu entry, a certificate step) that only the setup program can do.
+- **Patch releases** (0.3.1, 0.3.2 …) have no setup program. They are installed in place by Motion Bridge Control (Updates card) or the terminal launcher, with the rules below. A patch never needs a new install step.
+- So a fresh install is: the setup program of the newest X.Y.0 release, then Motion Bridge Control → Updates for the newest patch of that line. The setup program always installs exactly its own release.
+- When a newer **X.Y.0** is out, Motion Bridge Control and the launcher do not install it in place: they show "needs the new setup program" and the release page. Download that setup program and run it: it finds your install, keeps your effects, settings and logs (the old folder is kept as `<folder>.old-<time>`), and runs the new install steps.
+- Testing builds (versions such as `0.3.0-alpha.installer.4`) are never offered to an install that follows the releases.
+
+## Motion Bridge Control and the launcher
+
+**Repair:** start the setup program again. Its **Get ready** page checks your install for an update within its line and applies it with the same rules as below (backups, YES for platform-movement changes, your `config/effects.json` kept), then repairs anything missing.
+
+Motion Bridge Control (Updates card) and the terminal launcher ("Start StarCitizen - Motion Enabled") check for a newer release every time they start, before anything else starts.
 
 | Situation | What you see |
 |---|---|
-| You have the newest release | one line: `update check: up to date (0.1.0-alpha)`; the launcher carries on |
+| You have the newest release of your line | one line: `update check: up to date (0.3.0)`; the launcher carries on |
+| A newer X.Y.0 release exists | one line naming it and its release page: download its setup program; the launcher carries on with what you have |
 | No network, or GitHub does not answer within 5 s | one line; the launcher carries on with what you have |
-| A newer release exists | **the launcher pauses**: version, release notes, and the exact list of files that would change; then `[u]pdate now, [s]kip this time, or [q]uit` (Enter = skip) |
+| A newer patch of your line exists | **the launcher pauses**: version, release notes, and the exact list of files that would change; then `[u]pdate now, [s]kip this time, or [q]uit` (Enter = skip) |
 | The update changes anything that shapes platform movement | a warning that **platform movement values HAVE changed**; you must type `YES` before it updates; the warning is shown again at the rig pause |
 | Star Citizen is already running (the launcher was started again mid-game) | one line; update after the game |
 
@@ -23,7 +36,8 @@ Before a file is replaced, the old copy goes to `~/sc_motion_update_backup/<old>
 - your SC Haptics effects (`effects.json`): `config/effects.json` in the release folder, `~/sc_haptics/effects.json`, `%USERPROFILE%\sc_haptics\effects.json`;
 - SimHub's own settings and profiles: the Motion tab (axes, intensity, smoothing, limits, crash protection), Motion haptics gains, ShakeIt effects, controllers and COM ports;
 - your certificate pair (`lm.crt`, `lm.key`) and D-BOX's files in the game prefix;
-- the locations the installer saved (`config.json`).
+- the locations the installer saved (`config.json`), your motion output choice (`motion_output.json`) and tap files;
+- YawVR GameLink's own settings and profiles (a profile you duplicated in GameLink keeps its rows; new plugin inputs do not reach it).
 
 **Changed only when the release changed them, and with the launcher's warning:**
 
@@ -32,6 +46,7 @@ Before a file is replaced, the old copy goes to `~/sc_motion_update_backup/<old>
 | the bridge, the capture server, its schema or the effects engine (`scripts/lm_simhub*.py`, `SC_Motion_Server.py`, `motion_desc.bin`, `sc_fx.py`) | nothing else; these are used at the next start |
 | SimHub's game definition (`config/simhub/Star Citizen.simdef`) | installs it into SimHub and registers it; your previous one is renamed to `Star Citizen.simdef.bak-<time>` (SimHub must be closed) |
 | the SC Haptics plugin source (`plugin/src/`) | rebuilds the plugin with `dotnet` and installs it; the previous DLL goes to `~/sc_haptics/backup` (SimHub must be closed) |
+| the YawVR GameLink plugin (`plugin/yawvr/`, or `plugin/src/Effects.cs` / `MiniJson.cs`), only when YawVR is installed | rebuilds the plugin and copies it into GameLink's `Gameplugins` folder (GameLink must be closed; if it runs, the update says so and leaves the plugin: run the installer's `apply` later). Only an updater that already knows this step runs it: coming from a version without it, the plugin is rebuilt on the next update or by `apply` |
 | the default effects (`plugin/effects.default.json`) | nothing; your `effects.json` stays as it is. Compare the two files if you want the new defaults |
 
 When the update would replace the game definition or the plugin while SimHub is running, the launcher asks you to close SimHub first.
@@ -54,7 +69,7 @@ The bridge sends the game's values unshaped; all shaping and limits are yours, i
 |---|---|
 | downloading and unpacking a release | replaces the changed files in that folder |
 | `git clone` of this repository | runs `git fetch` and fast-forwards to the release tag. If you changed tracked files other than `config/effects.json`, git refuses and nothing changes; update by hand with git |
-| Windows | updates the repository folder the installer saved, then copies the runtime files into `%USERPROFILE%\sc-motion` again (the same files as installer step 6). The control window runs from that repository folder, so it is current after the update; the terminal launcher adds its Start menu entry the first time it finds `gui\` there |
+| Windows | updates the repository folder the installer saved, then copies the runtime files into `%USERPROFILE%\sc-motion` again (the same files as installer step 6). Motion Bridge Control runs from that repository folder, so it is current after the update; the terminal launcher adds its Start menu entry the first time it finds `gui\` there |
 
 Keep the folder you installed from: it is the one that gets updated. If you moved or deleted it on Windows, the launcher can only tell you about the new release; download it and run `Install-SCMotion.ps1 -Apply` from the new folder (your settings are kept).
 

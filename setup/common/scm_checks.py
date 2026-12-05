@@ -125,6 +125,33 @@ def _read_logs(launch_dir, name):
     return out
 
 
+def last_game_contact(launch_dir):
+    """Epoch seconds of the newest capture-server line showing the game connected (GetIdentification, stream
+    opened or a 1.0.x unary call), or None. Lines start with "YYYY-MM-DD HH:MM:SS"."""
+    newest = None
+    for x in _read_logs(launch_dir, "capture_server.log"):
+        if "GetIdentification" in x or "stream opened" in x or "unary call:" in x:
+            try:
+                newest = time.mktime(time.strptime(x[:19], "%Y-%m-%d %H:%M:%S"))
+            except ValueError:
+                pass
+    return newest
+
+
+def dbox_initialized(game_log):
+    """SA-3 (2026-12-05): the game writes '<DBOX Initialized> DBOX successfully initialized' to Game.log when it
+    starts its D-BOX (LiveMotion) side (Observed in LIVE and PTU logs). The 'D-BOX: running.' strings from the
+    exe were never seen in Game.log. -> the line's time stamp, "" when the log has no such line, None without log."""
+    try:
+        with open(game_log, errors="replace") as f:
+            for line in f:
+                if "DBOX successfully initialized" in line:
+                    return line[1:25] if line.startswith("<") else line[:24]
+    except OSError:
+        return None
+    return ""
+
+
 def last_session(R, launch_dir):
     """Read the capture-server and bridge logs of the last start (sc_start.py / sc_start_win.py)."""
     cap = _read_logs(launch_dir, "capture_server.log")
@@ -136,12 +163,19 @@ def last_session(R, launch_dir):
     cap = cap[starts[-1]:] if starts else cap
     R.add("INFO", "session", "last start", cap[0][:19] if cap else "?")
     ident = [x for x in cap if "GetIdentification" in x]
-    R.add("PASS" if ident else "FAIL", "session", "game connected (GetIdentification)",
-          "yes" if ident else "no: the game did not reach the capture server",
+    # connector 1.0.0.20036 (D-BOX Motion Core 11.6.0) makes one unary call per request: no GetIdentification,
+    # no "stream opened" (CN-6 2026-12-05: --last-session said FAIL although the tee had rx=14166)
+    unary = [x for x in cap if "unary call:" in x]
+    style = "connector 2.0 stream" if ident else "connector 1.0.x unary calls" if unary else ""
+    R.add("PASS" if (ident or unary) else "FAIL", "session", "game connected",
+          ("yes (%s)" % style) if style else "no: the game did not reach the capture server",
           "certificate (sc_lmcert.py status) and the D-BOX connector log")
-    opened = any("stream opened" in x for x in cap)
-    R.add("PASS" if opened else "FAIL", "session", "telemetry stream opened", "yes" if opened else "no")
+    opened = any("stream opened" in x for x in cap) or any("unary call: post_event" in x for x in cap)
+    R.add("PASS" if opened else "FAIL", "session", "telemetry arriving", "yes" if opened else "no")
     closed = [x for x in cap if "posts per event:" in x]
+    if not closed and any("unary call: stop" in x for x in cap):
+        R.add("INFO", "session", "stream end", "the connector sent Stop (1.0.x style: no per-event counts; see tee rx below)")
+        closed = None
     if closed:
         try:
             d = ast.literal_eval(closed[-1].split("posts per event:", 1)[1].strip())
@@ -151,7 +185,7 @@ def last_session(R, launch_dir):
                 "sit in a ship's pilot seat with the engines on")
         except (ValueError, SyntaxError):
             R.add("INFO", "session", "posts per event", closed[-1][-120:])
-    else:
+    elif closed is not None:
         R.add("INFO", "session", "stream end", "not closed yet (session still running?)")
     brg = _read_logs(launch_dir, "bridge.log")
     marks = [i for i, x in enumerate(brg) if "tee: UDP" in x or "bridge v3: UDP" in x]

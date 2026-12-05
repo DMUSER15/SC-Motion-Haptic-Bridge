@@ -4,6 +4,18 @@ Commands are for **fish**, CachyOS's default shell (they work in bash too unless
 
 This package does **not** include the Star Citizen, SimHub or D-BOX installers. Each section says where to get them and how this package finds them.
 
+## The easy way: SC-Motion-Setup (new in 0.3.0-alpha)
+
+1. Set up the three programs this needs first: **Star Citizen with LUG-Helper** (section 3), **D-BOX HaptiSync Center in the Star Citizen prefix** (section 4) and **SimHub with linux-simracing-utils** (section 5). The setup program can start the guided installs for D-BOX and SimHub for you.
+2. On the repository's **Releases** page on GitHub, download **SC-Motion-Setup** (Linux, x86_64) from the newest release.
+3. Make it executable and start it: in your file manager, Properties → allow executing, then double-click; or in a terminal `chmod +x ~/Downloads/SC-Motion-Setup; ~/Downloads/SC-Motion-Setup`.
+4. Press **Next** through the pages. Where something is missing, the row turns red and has a button that fixes it (installs packages with pacman after asking for your password, starts a guided install in a terminal, closes SimHub, or lets you pick the prefix). It never runs as root.
+5. At the end it checks everything, and the **Connection test** page turns green by itself while you start the bridge and the game.
+
+It downloads the program into `~/SC-Motion-Haptic-Bridge` (or uses the folder you already have). Run it again any time: it updates your install (git clone or download; your effects settings are kept) and repairs what is missing. If something fails, press **Report a problem**: it puts every log into one zip and opens a GitHub issue with the details filled in; drag the zip onto the issue.
+
+The rest of this guide is the same install done by hand. Read section 7 (first run with the platform) either way.
+
 **Safety first.** This drives a powered motion platform. Keep the E-stop within reach, and follow the first-run procedure in section 7 before anyone sits in the rig.
 
 Contents:
@@ -248,7 +260,7 @@ After the session:
 python3 ~/SC-Motion-Haptic-Bridge/setup/linux/sc_motion_verify.py --last-session
 ```
 
-Expected PASS lines: `game connected (GetIdentification)`, `telemetry stream opened`, `vehicle frames (ev3)` with a large count, `bridge saw you seated with motion`.
+Expected PASS lines: `game connected`, `telemetry arriving`, `vehicle frames (ev3)` with a large count (connector 2.0; with 1.0.0.20036 "stream end" says the connector sent Stop), `bridge saw you seated with motion`.
 
 ---
 

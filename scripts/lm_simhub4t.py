@@ -60,9 +60,13 @@ MOTION = []
 
 
 class _FixedOutput:
-    """Used when scm_output.py cannot be loaded: SimHub only, motion taps get nothing."""
-    send_to = "simhub"
+    """Used when scm_output.py cannot be loaded. SimHub only when no motion tap is installed (as
+    before motion taps existed); with a motion tap (e.g. YawVR) the active output is unknown, so
+    motion goes nowhere ("off") rather than to an output the user may not have chosen (L4)."""
     switches = 0
+
+    def __init__(self, motion_taps=False):
+        self.send_to = None if motion_taps else "simhub"
 
 
 SELECTOR = _FixedOutput()
@@ -150,18 +154,26 @@ def add_taps():
 
 def start_selector():
     """Choose the active motion output (scm_output.py) and keep watching it. Never raises: a
-    problem means SimHub only, as before motion taps existed (motion taps then get nothing)."""
+    problem means SimHub only when no motion tap is installed, else motion off (L4)."""
     global SELECTOR
     try:
         import scm_output
         ho = os.environ.get("LM_TEE_HANDOVER")
+        try:
+            handover = float(ho) if ho else None
+            if handover is not None and not 0.0 <= handover <= 10.0:
+                raise ValueError("outside 0-10 s")
+        except ValueError as e:      # a bad setting must not cost the output selection (L4)
+            print("tee: LM_TEE_HANDOVER=%r ignored (%s); default hand-over" % (ho, e), flush=True)
+            handover = None
         SELECTOR = scm_output.Selector([n for n, _p in MOTION], log=lambda t: print(t, flush=True),
-                                       handover=float(ho) if ho else None)
+                                       handover=handover)
         SELECTOR.start()
     except Exception as e:  # noqa: BLE001  the motion path must start without it
-        SELECTOR = _FixedOutput()
-        print("tee: motion output selection not available (%s: %s); SimHub only%s"
-              % (type(e).__name__, e, ", motion taps get nothing" if MOTION else ""), flush=True)
+        SELECTOR = _FixedOutput(motion_taps=bool(MOTION))
+        print("tee: motion output selection not available (%s: %s); %s"
+              % (type(e).__name__, e, "motion OFF (a motion tap is installed, so the chosen output is "
+                 "unknown)" if MOTION else "SimHub only"), flush=True)
 
 
 def simdef():
