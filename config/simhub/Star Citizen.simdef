@@ -1,7 +1,7 @@
 {
   "TelemetryBehaviour": {
     "GameFamily": 2,
-    "DefaultMaxSpeed": 40.0,
+    "DefaultMaxSpeed": 60.0,
     "HasRumbleStripsContactSurface": true,
     "AllowGimbleLockSanitizer": true
   },
@@ -105,12 +105,24 @@
       {
         "FieldType": "TyreContactSurfaceRearRight",
         "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "VehicleName",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "VehicleId",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "YawDegrees",
+        "TypeName": "StandardField"
       }
     ]
   },
   "ManagerVersion": 3,
   "GameSignature": 1158398375,
-  "TelemetrySignature": 3302911901,
+  "TelemetrySignature": 2740687804,
   "Name": "Star Citizen",
   "UniqueId": "2f10c0be-479b-4b35-8671-a1b16ce4b874",
   "DefaultUDPPort": 30777,

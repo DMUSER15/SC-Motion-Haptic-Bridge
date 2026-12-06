@@ -62,7 +62,7 @@ An add-on asks for its own copy of the telemetry with one file, `~/.config/sc-mo
 Header `<IIHHQBQBBQBBBBdI` (55 bytes, packed, GameSignature `0x450BC1A7`), then the fields of SimHub's registered game definition in its order (Float32, Byte or UInt16 per field). `lm_simhub4.py` reads the definition SimHub has registered (`ExternalSims/Registrations/2f10c0be-….simlink` in SimHub's AppData\Local) and takes the TelemetrySignature from it, so the packet always matches what SimHub expects. `python3 ~/lm_simhub4.py layout` prints the layout.
 
 - 9 fields (`lm_simhub3.py`, and the original definition): `<IIHHQBQBBQBBBBdI9f`, 91 bytes, TelemetrySignature `0x0696EF94`.
-- 24 fields (`config/simhub/Star Citizen.simdef`, data conversion revision 3): 134 bytes. The nine motion values, then SpeedKmh, EngineRpm, EngineMaxRpm, FlightIsOnGround, the four SuspensionVelocity fields, EngineStarted, EngineIgnitionOn, Throttle and the four TyreContactSurface fields, for SimHub's Motion haptics.
+- 27 fields (`config/simhub/Star Citizen.simdef`, data conversion revision 3): 522 bytes. The nine motion values, then SpeedKmh, EngineRpm, EngineMaxRpm, FlightIsOnGround, the four SuspensionVelocity fields, EngineStarted, EngineIgnitionOn, Throttle and the four TyreContactSurface fields, for SimHub's Motion haptics; then VehicleName and VehicleId (UTF8 text: the ship, for SimHub's per-vehicle profiles) and YawDegrees (a heading the bridge adds up from the yaw rate, for SimHub's Yaw effects; never reset by the bridge, SimHub's recentering does the centring). Older definitions with 24 fields (134 bytes) still work.
 
 The nine motion values are:
 

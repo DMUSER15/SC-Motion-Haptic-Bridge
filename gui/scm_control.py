@@ -1572,6 +1572,102 @@ class Control:
         self.say("MFD started again (motion, SimHub and the bridge are not touched)")
         return True
 
+    # ---- MFD2 (the Rust MFD, add-on "mfd2"): its own card next to the MFD 0.4 card
+    MFD2 = "mfd2"
+
+    def mfd2_info(self):
+        """-> {"installed": bool, "version", "dir", "configurator": [argv] or None, "binary": path or None}.
+        MFD2 ships native programs per platform under bin/<platform>/."""
+        if COMMON not in sys.path:
+            sys.path.append(COMMON)
+        try:
+            import scm_addons
+            st = scm_addons.installed().get(self.MFD2)
+        except Exception:  # noqa: BLE001
+            st = None
+        if not st:
+            return {"installed": False}
+        d = scm_addons.version_dir(self.MFD2, st["current"])
+        plat, ext = ("windows-x86_64", ".exe") if os.name == "nt" else ("linux-x86_64", "")
+        conf = os.path.join(d, "bin", plat, "sc-mfd2-config" + ext)
+        run = os.path.join(d, "bin", plat, "sc-mfd2" + ext)
+        return {"installed": True, "version": st["current"], "dir": d,
+                "configurator": [conf] if os.path.isfile(conf) else None,
+                "binary": run if os.path.isfile(run) else None}
+
+    def open_mfd2_configurator(self):
+        """Start MFD2's configurator (a normal window). Saving in it applies to a running MFD2 within a
+        second: layouts, keys, looks, functions, profiles. Screens, decks, ports and key output need
+        Restart MFD2."""
+        info = self.mfd2_info()
+        if not info.get("configurator"):
+            self.say("MFD2 is not installed (or its sc-mfd2-config is missing)")
+            return False
+        kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+        try:
+            subprocess.Popen(info["configurator"], cwd=info["dir"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL, **kw)
+        except OSError as e:
+            self.say("could not start the MFD2 configurator (%s)" % e)
+            return False
+        self.say("MFD2 configurator started (MFD2 %s); saved changes show on the running MFD2 within a second"
+                 % info["version"])
+        return True
+
+    def remove_old_mfd(self):
+        """MFD2 replaces MFD 0.4: stop the old MFD if this window started it and remove the add-on
+        (its own remove step runs; its settings are kept). Only while MFD2 is installed."""
+        if not self.mfd2_info().get("installed"):
+            self.say("Remove old MFD: MFD2 is not installed; the old MFD stays")
+            return False
+        if COMMON not in sys.path:
+            sys.path.append(COMMON)
+        import scm_addons
+        if "mfd" not in scm_addons.installed():
+            self.say("the old MFD 0.4 is not installed")
+            return False
+        proc, running = self.addon_process("mfd")
+        if running:
+            self.sc.stop_pid(proc.pid, "add-on mfd")
+            try:
+                proc.wait(timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+        self.sc.STATE["addons"] = [a for a in self.sc.STATE.get("addons", []) if a[1] != "mfd"]
+        lines = []
+        rc = scm_addons.cmd_remove("mfd", ["--yes"], say=lines.append)
+        for ln in lines:
+            self.say(ln.strip())
+        return rc == 0
+
+    def addon_process(self, name):
+        """The add-on process this window started -> (proc or None, running)."""
+        for proc, n, _log in self.sc.STATE.get("addons", []):
+            if n == name:
+                return proc, proc.poll() is None
+        return None, False
+
+    def mfd2_restart(self):
+        """Restart MFD2 without touching motion, SimHub or the bridge: a running MFD2 is stopped and
+        started again (MFD2 has no restart-in-place signal; its virtual keyboard is made again);
+        a stopped one is started again while motion runs. -> True when something was done."""
+        _proc, running = self.addon_process(self.MFD2)
+        if not running and self.st["pipeline"] != "running":
+            self.say("Restart MFD2: motion is not running; MFD2 starts with it (it gets its game data from the bridge)")
+            return False
+        if not running:
+            cmds = [c for c in self.sc.addon_commands() if c[0] == self.MFD2]
+            left = self.sc.addon_leftovers(cmds) if cmds else []
+            if left:
+                self.say("Restart MFD2: an MFD2 is already running outside this window (pid %s); stop it first"
+                         % ", ".join(str(pid) for pid, _n in left))
+                return False
+        if not self._addon_restart_process(self.MFD2):
+            self.say("Restart MFD2: MFD2 is not set up to start with the bridge (its tap file is missing)")
+            return False
+        self.say("MFD2 started again (motion, SimHub and the bridge are not touched)")
+        return True
+
     # ---- after an MFD install / update: bring it up without a manual Stop / Start
     def _tap_ports(self):
         """{add-on name: tuple of tap ports} of the installed add-ons (what a bridge started now would send to)."""
@@ -1605,23 +1701,29 @@ class Control:
 
     def _mfd_restart_process(self):
         """Stop the running MFD process and start it again (new program files; same tap, motion untouched)."""
+        ok = self._addon_restart_process("mfd")
+        if ok:
+            self.say("MFD started with its new version (motion, SimHub and the bridge are not touched)")
+        return ok
+
+    def _addon_restart_process(self, name):
+        """Stop the add-on's process (if running) and start it again from its tap file; motion untouched."""
         sc = self.sc
         self._restarting = True
         try:
-            old = [a for a in sc.STATE.get("addons", []) if a[1] == "mfd"]
-            sc.STATE["addons"] = [a for a in sc.STATE.get("addons", []) if a[1] != "mfd"]
+            old = [a for a in sc.STATE.get("addons", []) if a[1] == name]
+            sc.STATE["addons"] = [a for a in sc.STATE.get("addons", []) if a[1] != name]
             for proc, _name, _log in old:
                 if proc.poll() is None:
-                    sc.stop_pid(proc.pid, "add-on mfd")
+                    sc.stop_pid(proc.pid, "add-on %s" % name)
                     try:
                         proc.wait(timeout=5)
                     except Exception:  # noqa: BLE001
                         pass
-            cmds = [c for c in sc.addon_commands() if c[0] == "mfd"]
+            cmds = [c for c in sc.addon_commands() if c[0] == name]
             if cmds:
                 sc.start_addons(cmds)
-                self.addons_warned.discard("mfd")
-                self.say("MFD started with its new version (motion, SimHub and the bridge are not touched)")
+                self.addons_warned.discard(name)
             return bool(cmds)
         finally:
             self._restarting = False

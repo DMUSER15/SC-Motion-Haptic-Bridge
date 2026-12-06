@@ -2,7 +2,12 @@
 
 ## 0.3.0
 
-0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. The motion values do not change; the bridge (4.3.3 / 4.3.4) only finds the ship name in more cases. The version has no "-alpha" any more.
+0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. **The platform movement values change** (installer.8): SimHub now gets a yaw heading (below). The version has no "-alpha" any more.
+
+### SimHub yaw heading and the MFD2 card (installer.8)
+- **Yaw for SimHub**: the bridge (4.4.1) fills a new `YawDegrees` field with the ship's heading (0–360°, wraps without spinning the platform back), and the Star Citizen game definition gains VehicleName, VehicleId and Yaw. Tested in game: yaw follows turns and the 0 / 360 wrap does not spin back. `LM_YAW_WRAP=0` turns the wrap handling off. A SimHub profile only moves in yaw once you map Yaw in it.
+- **MFD2 support in Motion Bridge Control**: when the new MFD2 add-on is installed, the MFD card is MFD2's (status, MFD2 configurator, Restart MFD2, Remove old MFD) and the launcher starts MFD2 instead of the old MFD. Without MFD2 nothing changes; **Install MFD** still installs the old MFD until MFD2 has its own public release.
+- The launcher can start an add-on's own program from its install folder (needed by MFD2), never anything outside it.
 
 ### Setup program: Get connector from D-BOX on the Verify page (installer.6)
 - With a connector that does not work with the bridge (for example HaptiSync's 3.x), the Verify page showed a red row and Next stayed off, with no way to fix it there: the **Get connector from D-BOX…** button only existed in Motion Bridge Control, which you reach after the setup. The row is now amber ("needs you") with **Install 7-Zip** (when missing) and **Get connector from D-BOX…**; the page checks again afterwards. Linux: new `sc_motion_install.py connector-fetch` (runs `sc_lmcert.py connector fetch` for the chosen prefix).

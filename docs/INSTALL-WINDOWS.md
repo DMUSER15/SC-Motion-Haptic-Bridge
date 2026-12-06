@@ -184,7 +184,7 @@ py -3 $env:USERPROFILE\sc-motion\sc_verify_win.py --live
 **What a good result looks like.** Each run ends with `RESULT: PASS` and `0 warn, 0 fail`, followed by the path of a report file in `%USERPROFILE%\lm_capture\verify`. The number of `pass` and `info` lines can differ from machine to machine.
 
 - **INFO lines are normal.** With nothing running you will see `game no, SimHub no, pipeline no`, and `motion hardware none` if you did not choose a platform in installer step 12.
-- **`--live` adds these checks, all PASS:** capture server listening on `127.0.0.1:61666`; TLS self-test (the server validates against the game's certificate); bridge listening on UDP 61700; bridge → SimHub packet answered (with the bundled game definition, 134-byte packets, motion values all zero because no game is running); and the copy for the plugin received byte for byte.
+- **`--live` adds these checks, all PASS:** capture server listening on `127.0.0.1:61666`; TLS self-test (the server validates against the game's certificate); bridge listening on UDP 61700; bridge → SimHub packet answered (with the bundled game definition, 522-byte packets, motion values all zero because no game is running); and the copy for the plugin received byte for byte.
 - Any `WARN` or `FAIL`: see [VERIFY.md](VERIFY.md), fix it, and run again. If it will not clear, open an Issue and paste the full output.
 
 ## 9. Start

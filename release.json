@@ -1,6 +1,6 @@
 {
  "contract": 1,
- "date": "2026-12-05",
+ "date": "2026-12-06",
  "files": {
   ".gitattributes": {
    "role": "doc",
@@ -24,7 +24,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "47b4575b9f16df7444298a0108d1a96456cc0ab45582f88fc4ae98972128e10f"
+   "sha256": "bd3614f43debbaffc7ed3d3fc84a873ffb390edf0ce0d03d8cd0fb7fc1431ee3"
   },
   "LICENSE": {
    "role": "doc",
@@ -52,11 +52,11 @@
   },
   "config/simhub/Star Citizen.simdef": {
    "role": "simdef",
-   "sha256": "7e491e1ef1206bd47844db014ef85ab2c5ab1970f0b827b0369b0cf2caae36fa"
+   "sha256": "f2f6b11901a82e683b41a713e9c5a25fc2f775fcc329c9ac2b75548e3e0e6382"
   },
   "docs/ARCHITECTURE.md": {
    "role": "doc",
-   "sha256": "e29017b10266a2c0dee851f3b859ea0f82e69bae97a64feaa91c1347b2ba82fb"
+   "sha256": "2808f16e79b830193e9a46bfc6278689ef7cdf2f3778bfac295888e8d49bd577"
   },
   "docs/CONTROL-WINDOW.md": {
    "role": "doc",
@@ -68,7 +68,7 @@
   },
   "docs/INSTALL-WINDOWS.md": {
    "role": "doc",
-   "sha256": "3cea8e395adf5ebc4739127115be202632a35462acb95634f1cd0373dd5e7b92"
+   "sha256": "dd4da707ede4e286473498244d64584b8955c9a545e0905b5bd18ab67c3a3786"
   },
   "docs/THANOS-LINUX.md": {
    "role": "doc",
@@ -80,11 +80,11 @@
   },
   "docs/VERIFY.md": {
    "role": "doc",
-   "sha256": "c2714658aead9a6d3a75d5ceef8ca4a4e77e644131b4b5e5b7977bb09ddbf664"
+   "sha256": "27e06ca7e1a3e8088a85f23ff61da5a42fa83d35ad3bcb36d14a86c183bdfcd6"
   },
   "gui/panels.json": {
    "role": "setup",
-   "sha256": "e420fd2f6bc816d3ed78866d27a112df4e1fc1d528c2b38e06147b1392d7febe"
+   "sha256": "f7b6290a496855d0e0279afe36f4f9f29aae2323828cd2804af15d91cfa1785e"
   },
   "gui/panels/__init__.py": {
    "role": "setup",
@@ -104,7 +104,11 @@
   },
   "gui/panels/p_mfd.py": {
    "role": "setup",
-   "sha256": "8ffd23977c88221a50004d48f7add5dc8a418f83acd8e5da86c738f89d8ecc0d"
+   "sha256": "62482af42d55d6c854b64a253e48d7a4024caaff9a6f5f71e15b35acf4a6cb17"
+  },
+  "gui/panels/p_mfd2.py": {
+   "role": "setup",
+   "sha256": "57e7a19c9b1ac40bea7ec7fb701cd0df1beaf4643cfc7c4882a843ca860c1285"
   },
   "gui/panels/p_simhub.py": {
    "role": "setup",
@@ -128,7 +132,7 @@
   },
   "gui/scm_control.py": {
    "role": "setup",
-   "sha256": "8affdc4ee9a104125ca05611dbafaaf60eafae8bdcd12cdcea06e9dbea406344"
+   "sha256": "0f63ac8ab8cb8be597e49e01bf57a1174f01b2ccc419a1cf2dc0d573964f30c7"
   },
   "gui/scm_ltcheck.py": {
    "role": "setup",
@@ -192,7 +196,7 @@
   },
   "scripts/lm_simhub4.py": {
    "role": "motion",
-   "sha256": "cdb5491d671d7644f2ebd00c72b062a2b06055c11c7ca97cc3610f676c5ffd12"
+   "sha256": "c2f194e2c6de4aa386f705901d84ac5763abef2eb61c0910d7f3292a13069b00"
   },
   "scripts/lm_simhub4t.py": {
    "role": "motion",
@@ -236,7 +240,7 @@
   },
   "scripts/sc_start.py": {
    "role": "runtime",
-   "sha256": "75e5cb609182a3383a666929e305d68089b98be5de712130d50fabfe519f1852"
+   "sha256": "c43135907a7d3fafbead44a0f20779a48f3ca5bafb9f1cdbedeb18fa851e2263"
   },
   "scripts/sclt.py": {
    "role": "runtime",
@@ -248,7 +252,7 @@
   },
   "scripts/scm_taps.py": {
    "role": "runtime",
-   "sha256": "905a7bffebec059c6d448a14c9c11478f28f312b4c682555c6c2f39444761056"
+   "sha256": "a46f3dcfa69ab300603ebb3085d7335849c87d2d0eec57088212a61013195464"
   },
   "setup/common/scm_addons.py": {
    "role": "setup",
@@ -416,9 +420,9 @@
   }
  },
  "line": "0.3",
- "motion_values_changed": false,
+ "motion_values_changed": true,
  "name": "SC-Motion-Haptic-Bridge",
  "setup_release": true,
- "tag": "v0.3.0-alpha.installer.7",
- "version": "0.3.0-alpha.installer.7"
+ "tag": "v0.3.0-alpha.installer.8",
+ "version": "0.3.0-alpha.installer.8"
 }

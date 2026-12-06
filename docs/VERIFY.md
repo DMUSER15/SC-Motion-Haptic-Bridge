@@ -50,7 +50,7 @@ Together they cover the whole chain except SimHub's own motion output to the rig
 | live | capture server listening | `SC_Motion_Server.py` started and listens on 127.0.0.1:61666 | run it by hand to see the error |
 | live | TLS self-test | a TLS client that trusts only the game's `livemotion.crt` accepts the server as LiveMotionComm | `sc_lmcert.py status` |
 | live | bridge listening | `lm_simhub4t.py` bound UDP 61700 | `ss -ulpn` shows who holds it |
-| live | bridge → SimHub packet | zero frames in; packets of the registered definition's size and signature (134 bytes for the 24-field one) with zero motion out | bridge log in `lm_capture/verify` |
+| live | bridge → SimHub packet | zero frames in; packets of the registered definition's size and signature (522 bytes for the bundled 27-field one; 134 bytes for the older 24-field one) with zero motion out | bridge log in `lm_capture/verify` |
 | live | tee → plugin copy | the tee copies every datagram to UDP 61701 | bridge log |
 | session | game connected | the game's connector reached the capture server and was accepted (connector 2.0: GetIdentification + stream; connector 1.0.0.20036: unary calls) | certificate (`sc_lmcert.py status`), connector log |
 | session | telemetry arriving | the game sends events (2.0: stream opened; 1.0.0.20036: PostEvent calls). With 1.0.0.20036 there is no per-event count at the end: use the tee rx line | as above |
@@ -67,7 +67,7 @@ Together they cover the whole chain except SimHub's own motion output to the rig
   PASS  live  capture server listening           127.0.0.1:61666
   PASS  live  TLS self-test (game's certificate) SELFTEST PASS: server on 127.0.0.1:61666 validates against ProgramData/D-BOX/Gaming/LiveMotion/StarCitizen/livemotion.crt as LiveMotionComm (...)
   PASS  live  bridge listening                   UDP 61700 (lm_simhub4t.py)
-  PASS  live  bridge -> SimHub packet            bridge answered with 134-byte packets, motion values all zero
+  PASS  live  bridge -> SimHub packet            bridge answered with 522-byte packets, motion values all zero
   PASS  live  tee -> plugin copy (UDP 61701)     byte-for-byte copy received
   ```
 - **`--last-session`** after flying:

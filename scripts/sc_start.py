@@ -1053,6 +1053,15 @@ def addon_commands():
         elif why and (t["name"], why) not in _ADDON_SKIP_SAID:
             _ADDON_SKIP_SAID.add((t["name"], why))
             say("add-on %s: not started (%s); it still gets its telemetry copy on UDP %d" % (t["name"], why, t["port"]))
+    # MFD2 replaces MFD 0.4: with both installed only MFD2 starts (both would fight over the touch
+    # screen and the Stream Deck). SC_START_OLD_MFD=1 starts the old one too.
+    names = [n for n, _ in out]
+    if "mfd2" in names and "mfd" in names and os.environ.get("SC_START_OLD_MFD") != "1":
+        out = [(n, a) for n, a in out if n != "mfd"]
+        why = "MFD2 replaces it; remove it on the MFD card"
+        if ("mfd", why) not in _ADDON_SKIP_SAID:
+            _ADDON_SKIP_SAID.add(("mfd", why))
+            say("add-on mfd (old MFD 0.4): not started (%s)" % why)
     return out
 
 
