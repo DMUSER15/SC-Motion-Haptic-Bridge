@@ -1785,9 +1785,12 @@ class Control:
         if src and os.path.isdir(os.path.join(src, ".git")) and os.path.isfile(os.path.join(src, "addon.json")):
             return {"source": "clone", "where": src, "problem": None}
         A = AU.addon_module()
-        entry = next((c for c in (A.catalog() if A else []) if c.get("name") == "mfd"), None)
+        cat = A.catalog() if A else []
+        # MFD2 is the MFD now (user, 2026-12-06); the old MFD stays installable by name for a rollback
+        entry = next((c for c in cat if c.get("name") == "mfd2"), None) or next((c for c in cat if c.get("name") == "mfd"), None)
         if entry:
-            return {"source": "release", "where": entry["repo"], "problem": None}
+            return {"source": "release", "where": entry["repo"], "problem": None, "name": entry["name"],
+                    "prefix": entry.get("tag_prefix")}
         return {"source": None, "where": "", "problem": "no MFD source: no clone at %s and no catalog entry "
                 "(addons/catalog.json)" % (src or "(mfd_source = release)")}
 
@@ -1824,7 +1827,7 @@ class Control:
         if offer["source"] == "release":
             url = "https://github.com/%s" % offer["where"]
             try:
-                info = AU.release_info(offer["where"])
+                info = AU.release_info(offer["where"], offer.get("prefix"))
             except Exception as e:  # noqa: BLE001
                 return {"url": url, "release_url": "", "version": None, "changes": "",
                         "problem": "GitHub not reachable (%s)" % getattr(e, "reason", e)}
@@ -1859,18 +1862,26 @@ class Control:
                 return False
             source = None
         else:
-            source = "mfd"
-        self.say("installing the MFD add-on from %s ..." % (offer["where"] if offer["source"] == "clone"
-                                                           else "github.com/%s (newest release)" % offer["where"]))
+            source = offer.get("name") or "mfd"
+        self.say("installing the %s add-on from %s ..." % ("MFD2" if source == "mfd2" else "MFD",
+                                                          offer["where"] if offer["source"] == "clone"
+                                                          else "github.com/%s (newest release)" % offer["where"]))
         try:
             rc = (AU.install_from_clone(A, offer["where"], self.say) if source is None
-                  else A.cmd_install(source, ["--yes"], say=self.say, want_name="mfd"))
+                  else A.cmd_install(source, ["--yes"], say=self.say, want_name=source))
         except Exception as e:  # noqa: BLE001  a refused or broken package must not stop the window
             self.report_problem("MFD not installed: %s: %s" % (type(e).__name__, e), start)
             return False
         if rc != 0:
             self.report_problem("MFD not installed (add-on installer exit %d; nothing was kept)" % rc, start)
             return False
+        if source == "mfd2":
+            # MFD2: one native program, no Python modules; its card replaces this one (p_mfd2.py)
+            self.say("MFD2 add-on %s installed. It starts with motion; its card has the configurator."
+                     % (self.mfd2_info().get("version") or "?"))
+            if self.st.get("pipeline") == "running":
+                self.say("motion is running: restart motion (Stop, Start) so the bridge sends MFD2 its copy")
+            return True
         info = self.mfd_info()
         self.say("MFD add-on %s installed. Install the Python modules its plan listed (Pillow is required)."
                  % info.get("version", "?"))

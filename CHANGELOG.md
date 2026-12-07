@@ -4,6 +4,10 @@
 
 0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. **The platform movement values change** (installer.8): SimHub now gets a yaw heading (below). The version has no "-alpha" any more.
 
+### MFD2 is the MFD (installer.9)
+- **Install MFD installs MFD2** (the new MFD: touch screen / Stream Deck / monitor pages, buttons send the game's keys, Linux and Windows). It comes from the same public repository as the old MFD, release tags `mfd2-v…`.
+- The old MFD 0.4 stays installable for a rollback or small devices: `sc_motion_install.py addon install mfd` (Windows: `py -3 setup\common\scm_addons.py install mfd`). Existing MFD 0.4 installs are not changed; their Update MFD only offers MFD 0.4 releases.
+
 ### SimHub yaw heading and the MFD2 card (installer.8)
 - **Yaw for SimHub**: the bridge (4.4.1) fills a new `YawDegrees` field with the ship's heading (0–360°, wraps without spinning the platform back), and the Star Citizen game definition gains VehicleName, VehicleId and Yaw. Tested in game: yaw follows turns and the 0 / 360 wrap does not spin back. `LM_YAW_WRAP=0` turns the wrap handling off. A SimHub profile only moves in yaw once you map Yaw in it.
 - **MFD2 support in Motion Bridge Control**: when the new MFD2 add-on is installed, the MFD card is MFD2's (status, MFD2 configurator, Restart MFD2, Remove old MFD) and the launcher starts MFD2 instead of the old MFD. Without MFD2 nothing changes; **Install MFD** still installs the old MFD until MFD2 has its own public release.

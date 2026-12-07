@@ -1,6 +1,6 @@
 {
  "contract": 1,
- "date": "2026-12-06",
+ "date": "2026-12-07",
  "files": {
   ".gitattributes": {
    "role": "doc",
@@ -24,7 +24,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "bd3614f43debbaffc7ed3d3fc84a873ffb390edf0ce0d03d8cd0fb7fc1431ee3"
+   "sha256": "2b2a2ccf8cbececa13c89050a33d8f2b42180851c1dce5e06a59a8b739d9d3c9"
   },
   "LICENSE": {
    "role": "doc",
@@ -36,7 +36,7 @@
   },
   "addons/catalog.json": {
    "role": "doc",
-   "sha256": "93013fb7cf1389bfbef18345ee1bc7dbc0620d11102675119b34f1a2ea0e9084"
+   "sha256": "6c92a9613fc3c85909d3ab809db5df5c894f904871137c66c36843e13779fe9b"
   },
   "config/README.md": {
    "role": "doc",
@@ -128,11 +128,11 @@
   },
   "gui/scm_appupdate.py": {
    "role": "setup",
-   "sha256": "74f3e0d0d3d844762d3740e317db4dd73d5a15667da2fe726379e64457fd699d"
+   "sha256": "7cc324d0c13099e360a48759a96f12b1bb8637b6941505e4c4e68ed443ddf651"
   },
   "gui/scm_control.py": {
    "role": "setup",
-   "sha256": "0f63ac8ab8cb8be597e49e01bf57a1174f01b2ccc419a1cf2dc0d573964f30c7"
+   "sha256": "61c0a453d6292806dfd4c62cbd78861d7bf553ea03af2369fcf6802df8c0c3a9"
   },
   "gui/scm_ltcheck.py": {
    "role": "setup",
@@ -256,7 +256,7 @@
   },
   "setup/common/scm_addons.py": {
    "role": "setup",
-   "sha256": "24b6537177fb000e8362490c72ab70ddd8b412de6211eeda983ff3adbc3be672"
+   "sha256": "612fbb0a08e3d11184263c92da32f14014d9c500016f12c6d9c98b044834890f"
   },
   "setup/common/scm_checks.py": {
    "role": "setup",
@@ -423,6 +423,6 @@
  "motion_values_changed": true,
  "name": "SC-Motion-Haptic-Bridge",
  "setup_release": true,
- "tag": "v0.3.0-alpha.installer.8",
- "version": "0.3.0-alpha.installer.8"
+ "tag": "v0.3.0-alpha.installer.9",
+ "version": "0.3.0-alpha.installer.9"
 }

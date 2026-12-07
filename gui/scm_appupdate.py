@@ -444,22 +444,34 @@ def check_mfd(settings=None):
     return rec
 
 
-def release_info(slug):
+def _tag_version(tag, prefix):
+    tag = tag if isinstance(tag, str) else ""
+    if prefix:
+        if not tag.startswith(prefix):
+            return None
+        tag = tag[len(prefix):]
+    return U.parse_version(tag)
+
+
+def release_info(slug, prefix=None):
     """Newest GitHub release of slug -> {tag, version, release_url, notes, changelog} or None. changelog =
-    the release's CHANGELOG.md ("" when it cannot be read). Raises when GitHub cannot be reached."""
+    the release's CHANGELOG.md ("" when it cannot be read). Raises when GitHub cannot be reached.
+    prefix (a catalog entry's tag_prefix): only tags starting with it count; without one only plain
+    version tags, so two add-ons can share a repository (MFD2 "mfd2-v…", old MFD "v0.4.…")."""
     import urllib.parse
-    data = json.loads(U._get("%s/repos/%s/releases?per_page=10" % (U.API, slug), limit=2 << 20))
-    rels = [r for r in data if isinstance(r, dict) and not r.get("draft") and U.parse_version(r.get("tag_name")) is not None]
+    data = json.loads(U._get("%s/repos/%s/releases?per_page=30" % (U.API, slug), limit=2 << 20))
+    rels = [r for r in data if isinstance(r, dict) and not r.get("draft") and _tag_version(r.get("tag_name"), prefix) is not None]
     if not rels:
         return None
-    best = max(rels, key=lambda r: U.parse_version(r["tag_name"]))
+    best = max(rels, key=lambda r: _tag_version(r["tag_name"], prefix))
     tag = best["tag_name"]
     try:
         cl = U._get("%s/%s/%s/CHANGELOG.md" % (U.RAW, slug, urllib.parse.quote(tag, safe="")), limit=2 << 20)
         cl = cl.decode("utf-8", "replace") if isinstance(cl, bytes) else str(cl)
     except Exception:  # noqa: BLE001  the notes still work without it
         cl = ""
-    return {"tag": tag, "version": tag[1:] if tag[:1] in "vV" and tag[1:2].isdigit() else tag,
+    bare = tag[len(prefix):] if prefix else tag
+    return {"tag": tag, "version": bare[1:] if bare[:1] in "vV" and bare[1:2].isdigit() else bare,
             "release_url": str(best.get("html_url") or "https://github.com/%s/releases/tag/%s" % (slug, tag)),
             "notes": str(best.get("body") or "").strip(), "changelog": cl}
 

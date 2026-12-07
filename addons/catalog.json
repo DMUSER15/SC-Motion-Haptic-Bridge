@@ -1,10 +1,17 @@
 {
  "schema": "sc-motion-addon-catalog",
- "comment": "Optional add-ons the bridge installer knows by name (exported with every release). `addon install NAME` and the control window's Install button download the newest GitHub release of the repository and check every file against its release.json.",
+ "comment": "Optional add-ons the bridge installer knows by name (exported with every release). `addon install NAME` and the control window's Install button download the newest GitHub release of the repository and check every file against its release.json. An entry may set tag_prefix: only release tags starting with it count (the rest of the tag is the version), so two add-ons can share one repository.",
  "addons": [
   {
+   "name": "mfd2",
+   "title": "SC MFD2 (multi-function displays)",
+   "repo": "DMUSER15/SC-MFD-Motion-Addon",
+   "tag_prefix": "mfd2-",
+   "summary": "Touch screen / Stream Deck / monitor pages for the bridge's telemetry and the game's own telemetry, buttons send the game's keys. Replaces the old MFD (still installable as 'mfd' for a rollback or small devices). Receive-only: never changes motion."
+  },
+  {
    "name": "mfd",
-   "title": "SC MFD (multi-function display)",
+   "title": "SC MFD 0.4 (old multi-function display, kept for rollback)",
    "repo": "DMUSER15/SC-MFD-Motion-Addon",
    "summary": "Stream Deck / touch screen / monitor display of the bridge's telemetry: ship view, gear, shields, hits; buttons send keys. Receive-only: never changes motion."
   }

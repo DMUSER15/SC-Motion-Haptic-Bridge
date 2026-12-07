@@ -254,6 +254,19 @@ def package_root(stage):
 
 
 # ---------------------------------------------------------------- download (catalog name)
+def tag_version(tag, prefix=None):
+    """Comparable version of a release tag, None when the tag is not this add-on's. With a catalog
+    tag_prefix ("mfd2-") only tags starting with it count and the rest is the version ("mfd2-v0.2.0");
+    without one, any tag that is a plain version ("v0.4.10"), so prefixed tags of another add-on in
+    the same repository never count."""
+    tag = tag if isinstance(tag, str) else ""
+    if prefix:
+        if not tag.startswith(prefix):
+            return None
+        tag = tag[len(prefix):]
+    return U.parse_version(tag)
+
+
 def download(entry, dest, say):
     """Newest GitHub release of a catalog add-on into dest. Every file is checked against the
     release's release.json before it is kept."""
@@ -269,7 +282,7 @@ def download(entry, dest, say):
     best = None
     for r in data if isinstance(data, list) else []:
         if isinstance(r, dict) and not r.get("draft"):
-            v = U.parse_version(r.get("tag_name"))
+            v = tag_version(r.get("tag_name"), entry.get("tag_prefix"))
             if v is not None and (best is None or v > best[0]):
                 best = (v, r["tag_name"])
     if best is None:
