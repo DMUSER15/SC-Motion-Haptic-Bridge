@@ -462,6 +462,12 @@ def fresh_copy(old_root, channel, say=print, progress=None):
     backup = "%s.old-%s" % (old_root.rstrip("\\/"), stamp)
     new = old_root.rstrip("\\/") + ".new-" + stamp
     m = download_program(channel, new, say, progress)
+    if not os.path.exists(old_root):
+        # VM 2026-12-07: the folder was gone by the time the button was pressed (an uninstall had just
+        # removed it): nothing to keep, the download simply becomes the program folder
+        os.replace(new, old_root)
+        say("the old folder was already gone; installed into %s" % old_root)
+        return m, None
     os.replace(old_root, backup)
     try:
         os.replace(new, old_root)

@@ -468,6 +468,11 @@ class Setup(QtWidgets.QMainWindow):
     def check_files(self):
         self.r_files.clear_fixes()
         self.changes_box.hide()
+        if self.program:
+            # look again: the folder may have changed since the window opened (an uninstall removed it)
+            self.program = W.describe_folder(self.program["root"])
+            if self.program["kind"] == "none":
+                self.program = None
         if not self.program:
             what = (("release %s" % W.setup_release()) if W.setup_release() else "newest release") \
                 if self.channel == "release" else "newest " + W.channel_title(self.channel)
@@ -626,7 +631,8 @@ class Setup(QtWidgets.QMainWindow):
             m, backup = res
             self.program = W.describe_folder(old)
             self.r_files.clear_fixes()
-            self.r_files.set("DONE", "Version %s installed; the old folder is %s." % (m.get("version"), W.redact(backup)))
+            self.r_files.set("DONE", ("Version %s installed; the old folder is %s." % (m.get("version"), W.redact(backup)))
+                             if backup else "Version %s installed in %s." % (m.get("version"), W.redact(old)))
             W.save_config({"repo": old, "setup_channel": self.channel})
         self.work("Downloading a fresh copy", lambda: W.fresh_copy(old, self.channel, say=self.log.write), done)
 

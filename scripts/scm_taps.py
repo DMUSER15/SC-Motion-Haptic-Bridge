@@ -128,9 +128,16 @@ def _native(tap, run):
     prog = run[0]
     if not os.path.isabs(prog):
         return None, "'run' must start with {python} or the absolute path of the add-on's own program"
-    own = os.path.realpath(os.path.join(addons_dir(), str(tap.get("name") or "")))
+    name = tap.get("name")
+    if not (isinstance(name, str) and NAME_RE.match(name)):
+        return None, "'run' program must lie inside the add-on's own folder (the tap has no valid add-on name)"
+    own = os.path.realpath(os.path.join(addons_dir(), name))
     real = os.path.realpath(prog)
-    if os.path.commonpath([own, real]) != own or real == own:
+    try:
+        inside = os.path.commonpath([own, real]) == own and real != own
+    except ValueError:      # Windows: different drives (or a mix of absolute / relative) -> not inside
+        inside = False
+    if not inside:
         return None, "'run' program must lie inside the add-on's own folder %s (%s)" % (own, prog)
     if not os.path.isfile(real):
         return None, "'run' program does not exist (%s)" % prog

@@ -93,7 +93,7 @@ def _read_json(path, limit=4 << 20):
 
 # ---------------------------------------------------------------- catalog and state
 def catalog():
-    """[{name, title, repo, summary}] from addons/catalog.json; [] when there is none."""
+    """[{name, title, repo, summary[, tag_prefix]}] from addons/catalog.json; [] when there is none."""
     try:
         data = _read_json(CATALOG)
     except (OSError, ValueError):
@@ -101,8 +101,14 @@ def catalog():
     out = []
     for e in data.get("addons", []) if isinstance(data, dict) else []:
         if isinstance(e, dict) and NAME_RE.match(str(e.get("name", ""))) and SLUG_RE.match(str(e.get("repo", ""))):
-            out.append({"name": e["name"], "title": str(e.get("title") or e["name"])[:80], "repo": e["repo"],
-                        "summary": str(e.get("summary") or "")[:200]})
+            item = {"name": e["name"], "title": str(e.get("title") or e["name"])[:80], "repo": e["repo"],
+                    "summary": str(e.get("summary") or "")[:200]}
+            pre = e.get("tag_prefix")
+            if pre is not None:
+                if not (isinstance(pre, str) and re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,30}", pre)):
+                    continue        # a broken prefix would pick another add-on's releases: skip the entry
+                item["tag_prefix"] = pre
+            out.append(item)
     return out
 
 

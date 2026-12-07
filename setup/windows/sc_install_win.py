@@ -141,7 +141,7 @@ def files_to_install():
               "sc_uninstall_win.py"):
         out[p] = os.path.join(HERE, p)
     for p in ("scm_common.py", "scm_checks.py", "scm_motion_hw.py", "scm_simdef.py", "scm_update.py",
-              "scm_ports.py", "scm_proc.py"):
+              "scm_ports.py", "scm_proc.py", "scm_addons.py"):
         out[p] = os.path.join(REPO, "setup", "common", p)
     out["scm_manifest.py"] = os.path.join(REPO, "tools", "scm_manifest.py")
     # the release record (version + file list) of a downloaded or cloned public release; the

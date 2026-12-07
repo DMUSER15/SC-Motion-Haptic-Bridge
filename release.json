@@ -24,7 +24,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "2b2a2ccf8cbececa13c89050a33d8f2b42180851c1dce5e06a59a8b739d9d3c9"
+   "sha256": "09ac6318903a2dab7684d9b9858ff80f330d8dca70cd2988712c2a423389fea8"
   },
   "LICENSE": {
    "role": "doc",
@@ -252,11 +252,11 @@
   },
   "scripts/scm_taps.py": {
    "role": "runtime",
-   "sha256": "a46f3dcfa69ab300603ebb3085d7335849c87d2d0eec57088212a61013195464"
+   "sha256": "ca71b9b2dd0a4640947aacd7fa7e47e3fd58da06e7f38f7812dac00aefe95d63"
   },
   "setup/common/scm_addons.py": {
    "role": "setup",
-   "sha256": "612fbb0a08e3d11184263c92da32f14014d9c500016f12c6d9c98b044834890f"
+   "sha256": "5dc4328fcd1563393d226a7c7f6a9b70e0fe8ede2cdb37895337f7c00eb668c3"
   },
   "setup/common/scm_checks.py": {
    "role": "setup",
@@ -344,7 +344,7 @@
   },
   "setup/windows/sc_install_win.py": {
    "role": "setup",
-   "sha256": "7a23c728f649514323da2e63a05b1b2d8e2f4d0812fb4144b588e175c982e752"
+   "sha256": "558b15bb199b87a6e611cf3a6a0ddaa44422d797eab9f0f8e4793c8451446c85"
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
@@ -352,7 +352,7 @@
   },
   "setup/windows/sc_uninstall_win.py": {
    "role": "setup",
-   "sha256": "1b655b7c0264a454bf3ee572c5083cce934c02b023d885d200bd74bb8a963a54"
+   "sha256": "8f424c440db9d0889a29546372788a8e6cbc5f98df1f51989919176c08a8d87f"
   },
   "setup/windows/sc_verify_win.py": {
    "role": "setup",
@@ -376,7 +376,7 @@
   },
   "setup/wizard/wiz_core.py": {
    "role": "setup",
-   "sha256": "a9060735d005c6430d5964baff3c7e22f89bd9bac201276de9f82171cc8ecec8"
+   "sha256": "2b073b93b1d284b29193c78c4c09fd1223769add6115c3f74747580395bdaa1a"
   },
   "setup/wizard/wiz_runner.py": {
    "role": "setup",
@@ -384,7 +384,7 @@
   },
   "setup/wizard/wiz_window.py": {
    "role": "setup",
-   "sha256": "33274005255355dc3f399447d9dd91c740a83f5886a27ab8db30218d985e464b"
+   "sha256": "6462d6feaee0c893c5c9246fdfafa45124e20a7eb0eb1582f90e581b12d25919"
   },
   "telemetry/sc_fields.json": {
    "role": "data",
@@ -423,6 +423,6 @@
  "motion_values_changed": true,
  "name": "SC-Motion-Haptic-Bridge",
  "setup_release": true,
- "tag": "v0.3.0-alpha.installer.9",
- "version": "0.3.0-alpha.installer.9"
+ "tag": "v0.3.0-alpha.installer.10",
+ "version": "0.3.0-alpha.installer.10"
 }

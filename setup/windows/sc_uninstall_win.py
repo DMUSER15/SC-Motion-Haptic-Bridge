@@ -445,8 +445,18 @@ def remove_addons(say=print):
     because the folder was deleted without it. -> [problem text]."""
     try:
         import scm_addons as A
-    except ImportError as e:
-        return ["add-on remove steps not run (%s)" % e]
+    except ImportError:
+        # installs before installer.10 did not copy scm_addons.py next to the uninstaller (VM 2026-12-07:
+        # the add-ons stayed): use the program folder's copy
+        for d, _ok, _why in program_folders(load_config()):
+            common = os.path.join(d, "setup", "common")
+            if os.path.isfile(os.path.join(common, "scm_addons.py")) and common not in sys.path:
+                sys.path.append(common)
+                break
+        try:
+            import scm_addons as A
+        except ImportError as e:
+            return ["add-on remove steps not run (%s)" % e]
     probs = []
     for name in sorted(A.installed()):
         lines = []
