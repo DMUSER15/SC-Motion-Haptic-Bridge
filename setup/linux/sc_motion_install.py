@@ -64,7 +64,7 @@ result is also printed as an "@@SCM {json}" line for the setup program (setup/wi
 
 apply refuses while StarCitizen.exe runs. Steps that change the game prefix (1, 6) use the
 same backups and safety rules as sc_lmcert.py / sc_certswap.py. Nothing runs as root.
-Exit codes: 0 all DONE, 1 usage, 2 game running, 5 steps left (TODO/BLOCKED),
+Exit codes: 0 all DONE, 1 usage, 2 game or Motion Bridge Control running, 5 steps left (TODO/BLOCKED),
 6 dependencies not met (apply changed nothing).
 """
 import argparse, os, shutil, subprocess, sys
@@ -484,6 +484,13 @@ def do_apply(option, select, motion_hw=None):
     if L.scan(L.GAME_EXE):
         print("REFUSED: StarCitizen.exe is running. Quit the game first.")
         C.event("refused", why="game", detail="Star Citizen is running")
+        C.event("result", code=2)
+        return 2
+    holder = C.pipeline_holder()
+    if holder:
+        text = C.pipeline_holder_text(holder)
+        print("REFUSED: " + text)
+        C.event("refused", why="control", detail=text)
         C.event("result", code=2)
         return 2
     picked, how, _, problem = L.pick_game_prefix(option, force_menu=select)

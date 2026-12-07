@@ -4,6 +4,12 @@
 
 0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. **The platform movement values change** (installer.8): SimHub now gets a yaw heading (below). The version has no "-alpha" any more.
 
+### Close Motion Bridge Control first; Remove MFD (installer.13)
+- **The setup program no longer installs or updates under an open Motion Bridge Control.** It could update the program files while the window was running from them. Now Get ready says "Motion Bridge Control is open. Close it first" (with **Check again**), and Update now, Upgrade / Replace with a fresh copy, Install and Uninstall… wait until it is closed. The installers (`sc_install_win.py apply`, `sc_motion_install.py apply`) refuse the same way, and so does the terminal launcher's case (`sc_start.py` running motion).
+- **Remove MFD2… on the MFD card** (and **Remove MFD…** for the old MFD 0.4): uninstalls the MFD after you confirm. It stops the MFD, runs its own remove step (Start menu entries), deletes its program files and keeps its settings. Refused while an MFD runs that the window did not start; files that cannot be deleted are reported instead of "removed".
+- **The uninstaller waits for the MFD too**: with MFD2 or its configurator running (Windows cannot delete a running program) it refuses before changing anything and says what to close. It also names the terminal launcher when that runs motion.
+- README: what's new in 0.3.0, Windows status, how to move from 0.2.x or a testing build, the MFD2 add-on.
+
 ### Installed message for the MFD (installer.12)
 - **After Install MFD a window says it is installed**, tells you to press **Restart motion** (or Start motion) on the Motion bridge card so the MFD display starts, and links to the MFD2 configurator tutorial (on GitHub, or the copy that came with the install).
 

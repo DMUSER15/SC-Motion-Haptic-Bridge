@@ -85,7 +85,7 @@ ANSWER_WAIT = 6.0       # before the launch notes: how long a just-started bridg
 TASK_NAMES = {"start": "starting the motion pipeline", "stop": "stopping the motion pipeline",
               "simhub": "starting SimHub", "simhub-restart": "ending the stuck SimHub and starting it again",
               "game": "starting the RSI Launcher", "repair": "repairing", "wine": "cleaning up Wine",
-              "update-check": "checking for updates", "update": "updating", "mfd-install": "installing the MFD add-on",
+              "update-check": "checking for updates", "update": "updating", "mfd-install": "installing the MFD add-on", "mfd-remove": "removing the MFD add-on",
               "mfd-connect": "restarting the bridge for the MFD", "lt": "setting the local telemetry switches",
               "connector-fetch": "getting the D-BOX connector from D-BOX's Motion Core download",
               "7zip": "installing 7-Zip"}
@@ -1620,25 +1620,66 @@ class Control:
         if not self.mfd2_info().get("installed"):
             self.say("Remove old MFD: MFD2 is not installed; the old MFD stays")
             return False
+        return self._remove_addon("mfd", "the old MFD 0.4")
+
+    def remove_mfd(self, name):
+        """The MFD card's Remove button: remove MFD2 ("mfd2") or MFD 0.4 ("mfd"). The add-on's own remove step
+        runs (it takes away its menu entries), then its program files are deleted; its settings are kept.
+        Motion, SimHub and the bridge are not touched (the bridge drops the MFD's copy at its next start).
+        -> True when removed. The window asks first."""
+        if name not in (self.MFD2, "mfd"):
+            self.say("Remove MFD: unknown add-on %r" % name)
+            return False
+        ok = self._remove_addon(name, "MFD2" if name == self.MFD2 else "the MFD add-on")
+        if ok:
+            self._set(mfd_removed={"name": "MFD2" if name == self.MFD2 else "MFD"})
+            if name == "mfd":
+                self._updates = [r for r in getattr(self, "_updates", []) if r.get("id") != "mfd"]
+                if self.st.get("updates") is not None:
+                    import scm_appupdate as AU
+                    self._set(updates=[AU.public(r) for r in self._updates])
+        return ok
+
+    def _remove_addon(self, name, title):
+        """Stop the add-on (if this window started it), then scm_addons remove. Refused while a copy runs that
+        this window did not start (its files could not be deleted on Windows). -> True when removed."""
+        start = self.nline
         if COMMON not in sys.path:
             sys.path.append(COMMON)
         import scm_addons
-        if "mfd" not in scm_addons.installed():
-            self.say("the old MFD 0.4 is not installed")
+        if name not in scm_addons.installed():
+            self.say("%s is not installed" % title)
             return False
-        proc, running = self.addon_process("mfd")
+        proc, running = self.addon_process(name)
+        if not running:
+            try:
+                left = [pid for pid, n in self.sc.addon_leftovers() if n == name]
+            except Exception:  # noqa: BLE001
+                left = []
+            if left:
+                self.report_problem("%s not removed: it is running outside this window (pid %s). Close it (or restart "
+                                    "the PC), then press Remove again." % (title, ", ".join(map(str, left))), start)
+                return False
         if running:
-            self.sc.stop_pid(proc.pid, "add-on mfd")
+            self.sc.stop_pid(proc.pid, "add-on %s" % name)
             try:
                 proc.wait(timeout=5)
             except Exception:  # noqa: BLE001
                 pass
-        self.sc.STATE["addons"] = [a for a in self.sc.STATE.get("addons", []) if a[1] != "mfd"]
+        self.sc.STATE["addons"] = [a for a in self.sc.STATE.get("addons", []) if a[1] != name]
         lines = []
-        rc = scm_addons.cmd_remove("mfd", ["--yes"], say=lines.append)
+        rc = scm_addons.cmd_remove(name, ["--yes"], say=lines.append)
         for ln in lines:
             self.say(ln.strip())
-        return rc == 0
+        if rc != 0:
+            self.report_problem("%s not removed (add-on remover exit %d)" % (title, rc), start)
+            return False
+        if name in scm_addons.installed() or os.path.isdir(os.path.join(scm_addons.addons_dir(), name)):
+            self.report_problem("%s: some files could not be deleted (still in use?). Close every MFD window, then "
+                                "press Remove again." % title, start)
+            return False
+        self.say("%s removed (its settings are kept). Motion, SimHub and the bridge were not touched." % title)
+        return True
 
     def addon_process(self, name):
         """The add-on process this window started -> (proc or None, running)."""

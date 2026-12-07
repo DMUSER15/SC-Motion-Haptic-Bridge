@@ -644,3 +644,71 @@ def errlog_report(level, text):
     el = errlog()
     if el is not None and el.current() is not None:
         el.report(level, text=text)
+
+
+# ----------------------------------------------------------------------------- is the pipeline in use
+# Motion Bridge Control (and the terminal launcher) hold an OS lock on ~/lm_capture/launch/pipeline.lock
+# for as long as they run (scripts/sc_start.py claim_pipeline, CW-1). Installing, updating or replacing the
+# program files under a running window swaps its code under it (VM 2026-12-07: the setup program updated
+# while the window was open), so the installers and the setup program refuse while the lock is held.
+PIPELINE_LOCK_DIR = os.path.join(os.path.expanduser("~"), "lm_capture", "launch")
+PIPELINE_PROGRAMS = {"sc-control": "Motion Bridge Control", "sc-control-dev": "Motion Bridge Control (developer mode)",
+                     "sc_start": "the terminal launcher (sc_start.py)", "sc_start_win": "the terminal launcher (sc_start_win.py)"}
+
+
+def pipeline_holder(lock_dir=None):
+    """-> {"pid", "program", "name"} of the program that holds the pipeline lock (Motion Bridge Control or the
+    terminal launcher), or None. Read-only: takes the lock for a moment only when nobody holds it."""
+    d = lock_dir or PIPELINE_LOCK_DIR
+    path = os.path.join(d, "pipeline.lock")
+    if not os.path.isfile(path):
+        return None
+    try:
+        fh = open(path, "a+b")
+    except OSError:
+        return None
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                held = True
+            else:
+                held = False
+                fh.seek(0)
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+        else:
+            import fcntl
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                held = True
+            else:
+                held = False
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    finally:
+        fh.close()
+    if not held:
+        return None
+    info = {}
+    try:
+        with open(os.path.join(d, "pipeline.owner.json"), encoding="utf-8") as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        pass
+    info = info if isinstance(info, dict) else {}
+    prog = str(info.get("program") or "")
+    return {"pid": info.get("pid"), "program": prog,
+            "name": PIPELINE_PROGRAMS.get(prog, "Motion Bridge Control or the terminal launcher")}
+
+
+def pipeline_holder_text(h):
+    """Plain text for a refusal: which program to close, and why."""
+    who = h["name"] + (" (pid %s)" % h["pid"] if h.get("pid") else "")
+    return ("%s is open. Close it first (it stops motion), then try again: the install replaces the files "
+            "it runs from." % who)

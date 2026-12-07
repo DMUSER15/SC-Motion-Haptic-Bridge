@@ -25,7 +25,7 @@ This package does not include the Star Citizen, SimHub or D-BOX installers; each
 5. At the end it checks everything. On the **Connection test** page press **Open Motion Bridge Control**, start motion there, then **Test the connection without the game**.
 6. Open **Motion Bridge Control** (Start menu). Its **Updates** card shows a newer patch of your release (for example 0.3.0 → 0.3.1); press **Show updates… → Update selected**.
 
-Run the same setup program again any time to repair the install (your effects settings are kept). If something fails, press **Report a problem**: it puts every log into one zip and opens a GitHub issue with the details filled in; drag the zip onto the issue. Please don't send screenshots of logs.
+Run the same setup program again any time to repair the install (your effects settings are kept). Close Motion Bridge Control first: the setup program waits until it is closed before it installs, updates or replaces files. If something fails, press **Report a problem**: it puts every log into one zip and opens a GitHub issue with the details filled in; drag the zip onto the issue. Please don't send screenshots of logs.
 
 **Uninstall:** Settings → Apps → **Motion Bridge Control** → Uninstall, or the Start menu entry **Uninstall Motion Bridge Control** (details: section 12).
 
@@ -257,7 +257,9 @@ Expected PASS lines: `game connected`, `telemetry arriving`, `vehicle frames (ev
 
 ## 12. Uninstall
 
-Settings → Apps → **Motion Bridge Control** → Uninstall, or the Start menu entry **Uninstall Motion Bridge Control** (by hand: `py -3 %USERPROFILE%\sc-motion\sc_uninstall_win.py`). It first lists everything it will do and asks; nothing changes before you confirm. Quit Star Citizen and close SimHub first.
+Settings → Apps → **Motion Bridge Control** → Uninstall, or the Start menu entry **Uninstall Motion Bridge Control** (by hand: `py -3 %USERPROFILE%\sc-motion\sc_uninstall_win.py`). It first lists everything it will do and asks; nothing changes before you confirm. Quit Star Citizen and close SimHub, Motion Bridge Control and the MFD (window and configurator) first: the uninstaller refuses while one of them runs and says which.
+
+**Only the MFD:** Motion Bridge Control's MFD card → **Remove MFD2…** (or **Remove MFD…** for the old MFD 0.4). Its settings are kept.
 
 | Part | What the uninstaller does |
 |---|---|

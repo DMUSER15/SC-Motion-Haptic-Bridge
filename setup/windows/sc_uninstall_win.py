@@ -80,6 +80,8 @@ CRT = os.path.join(H, "lm.crt")
 ORIG = os.path.join(H, "livemotion.crt.orig")
 FOLDER_NAME = "SC-Motion-Haptic-Bridge"
 RUNNING = ("sc_motion_server.py", "lm_simhub4t.py", "lm_simhub4.py", "lm_simhub3t.py", "sc_control.py")
+# MFD2's programs (native) and MFD 0.4's script: a running copy keeps its files open (Windows cannot delete them)
+MFD_PROGRAMS = ("sc-mfd2.exe", "sc-mfd2-config.exe", "sc-mfd2", "sc-mfd2-config", "sc_mfd.py")
 
 
 # ----------------------------------------------------------------------------- the Apps entry
@@ -360,6 +362,11 @@ def running_now():
         out.append("%s (close it)" % NAME)
     if any("sc_control.py" not in h[1].lower() for h in hits):
         out.append("the motion bridge (stop motion in %s, or: py -3 %s stop)" % (NAME, os.path.join(INSTALL, "sc_start_win.py")))
+    holder = getattr(C, "pipeline_holder", lambda: None)()
+    if holder and not any("sc_control.py" in h[1].lower() for h in hits):
+        out.append("%s (close it)" % holder["name"])         # e.g. the terminal launcher, or a renamed window
+    if winproc.scan(*MFD_PROGRAMS):
+        out.append("the MFD add-on (close the MFD window and its configurator: its files are removed)")
     return out
 
 

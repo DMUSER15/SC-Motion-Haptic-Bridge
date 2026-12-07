@@ -326,6 +326,17 @@ class Setup(QtWidgets.QMainWindow):
             return
         QtWidgets.QMessageBox.information(self, TITLE, text)
 
+    def control_open(self):
+        """Motion Bridge Control (or the terminal launcher) is running: say so and -> True. The install, an update,
+        a fresh copy and the uninstaller replace or remove the files it runs from (VM 2026-12-07: an update ran
+        under an open window)."""
+        h = W.pipeline_holder()
+        if not h:
+            return False
+        self.log.write("refused: pipeline held by %s" % h)
+        self.info(W.pipeline_holder_text(h))
+        return True
+
     # ------------------------------------------------------------------ page: welcome
     def build_welcome(self, lay):
         t = QtWidgets.QLabel(
@@ -380,6 +391,8 @@ class Setup(QtWidgets.QMainWindow):
             self.pages["welcome"][1].insertWidget(3, self._admin_btn)
 
     def uninstall(self):
+        if self.control_open():
+            return
         if not self.python:
             py, _v = W.find_python()
             self.python = py
@@ -429,7 +442,8 @@ class Setup(QtWidgets.QMainWindow):
         lay.addWidget(self.changes_box)
 
     def can_leave_ready(self):
-        return bool(self.python) and bool(self.program) and not W.engine_problem(self.program["root"])
+        return (bool(self.python) and bool(self.program) and not W.engine_problem(self.program["root"])
+                and not W.pipeline_holder())
 
     def enter_ready(self):
         self.check_python()
@@ -490,6 +504,12 @@ class Setup(QtWidgets.QMainWindow):
         if kind == "older_setup":
             self.log.write("line advice: " + text)
         if self.engine_note():
+            return
+        holder = W.pipeline_holder()
+        if holder:
+            self.r_files.set("BLOCKED", W.pipeline_holder_text(holder))
+            self.r_files.add_button("Check again", self.check_files)
+            self.update_nav()
             return
         self.r_files.set("RUNNING", "checking for updates …")
         root = self.program["root"]
@@ -578,6 +598,8 @@ class Setup(QtWidgets.QMainWindow):
         self.work("Downloading the motion bridge", job, done)
 
     def apply_update(self):
+        if self.control_open():
+            return
         rec = self.update_rec or {}
         yes = False
         if rec.get("motion"):
@@ -618,6 +640,8 @@ class Setup(QtWidgets.QMainWindow):
             self.r_files.add_button("Replace with a fresh copy", self.fresh_copy)
 
     def fresh_copy(self):
+        if self.control_open():
+            return
         old = self.program["root"]
         which = W.setup_release() if self.channel == "release" and W.setup_release() else "the newest version"
         if not self.ask("Download %s and replace %s?\n\nThe old folder is kept (renamed to "
@@ -855,6 +879,16 @@ class Setup(QtWidgets.QMainWindow):
         return self.installed_once and not self.failed_summary
 
     def run_apply(self):
+        holder = W.pipeline_holder()
+        if holder:
+            self.install_rows.clear()
+            r = self.install_rows.row("refused", "Motion Bridge Control is open")
+            r.set("BLOCKED", W.pipeline_holder_text(holder))
+            r.add_button("Run the install again", self.run_apply)
+            self.installed_once = True
+            self.failed_summary = [("Motion Bridge Control", "open")]
+            self.update_nav()
+            return
         argv = W.installer_argv(self.python, self.program["root"], "apply", self.choices)
         self.install_rows.clear()
         self.failed_summary = []
@@ -867,6 +901,9 @@ class Setup(QtWidgets.QMainWindow):
                 r.clear_fixes()
                 if e["result"] == "failed":
                     self.add_fixes(r, e.get("fixes") or [], self.run_apply)
+            elif e.get("ev") == "refused" and e.get("why") == "control":
+                self.install_rows.row("refused", "Motion Bridge Control is open").set(
+                    "BLOCKED", (e.get("detail") or "Close it first.") + " Then press Run the install again.")
             elif e.get("ev") == "refused":
                 self.install_rows.row("refused", "Star Citizen is running").set("BLOCKED", "Quit the game, then press Run the install again.")
         self.work("Installing", lambda: self.run_engine(argv, on_event), self.apply_done)

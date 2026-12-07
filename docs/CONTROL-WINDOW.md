@@ -162,6 +162,14 @@ not reconnect to it). While Star Citizen runs that bridge restart would pause mo
 so it waits: the card shows **Connect MFD** (bold) in place of Restart MFD until you press it, or until the
 next Start.
 
+**Remove MFD2… / Remove MFD…** (MFD card, shown while an MFD is installed): uninstalls the MFD add-on
+after you confirm. The MFD is stopped, its own remove step runs (it takes away its Start menu entries), its
+program files are deleted; its settings folder is kept, so a later **Install MFD** brings your layouts back.
+Motion, SimHub and the bridge are not touched. It is refused while an MFD runs that this window did not start
+(close it first). Removing MFD2 while the old MFD 0.4 is still installed brings MFD 0.4 back at the next
+motion start (remove it too from its card if you do not want it). Same as
+`sc_motion_install.py addon remove mfd2` (Windows: `py -3 setup\common\scm_addons.py remove mfd2`).
+
 The install dialog and the update dialog link to the repository and the release page (click to open them
 in the browser). **What's new…** (install) and **Show changes…** (update, for every app) show the new
 CHANGELOG sections in full. A failed install or update, a refused one, and an update check that could not

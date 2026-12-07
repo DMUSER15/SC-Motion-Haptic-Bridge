@@ -63,7 +63,7 @@ step they wait for); the end lists every step that is NOT DONE. With SCM_EVENTS=
 result is also printed as an "@@SCM {json}" line for the setup program (setup/wizard).
 
 Steps 1 and 7 write under C:\\ProgramData\\D-BOX and may need an elevated PowerShell.
-apply refuses while StarCitizen.exe runs. Exit codes: 0 all DONE, 1 usage, 2 game running,
+apply refuses while StarCitizen.exe or Motion Bridge Control runs. Exit codes: 0 all DONE, 1 usage, 2 game or window running,
 5 steps left, 6 dependencies not met (apply changed nothing). Test overrides: SC_CERT_DRIVE_C
 (the C: root), SCM_EXTRA_DRIVES, SC_SCM_INSTALL_DIR, SC_SCM_CONFIG.
 """
@@ -587,6 +587,13 @@ def do_apply(opts):
     if winproc.scan("starcitizen.exe"):
         print("REFUSED: StarCitizen.exe is running. Quit the game first.")
         C.event("refused", why="game", detail="Star Citizen is running")
+        C.event("result", code=2)
+        return 2
+    holder = C.pipeline_holder()
+    if holder:
+        text = C.pipeline_holder_text(holder)
+        print("REFUSED: " + text)
+        C.event("refused", why="control", detail=text)
         C.event("result", code=2)
         return 2
     resolve(opts, menu=True, force=opts.select)

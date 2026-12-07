@@ -276,7 +276,24 @@ def cmd_update_check(repo, channel):
     return 0
 
 
+def control_holder():
+    """Motion Bridge Control / the terminal launcher holding the pipeline lock (wiz_core.pipeline_holder) -> dict or None."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import wiz_core
+        return wiz_core.pipeline_holder()
+    except Exception:  # noqa: BLE001  an older setup program: no check, as before
+        return None
+
+
 def cmd_update_apply(repo, channel, yes_motion):
+    holder = control_holder()
+    if holder:
+        import wiz_core
+        emit("applied", ok=False, text=wiz_core.pipeline_holder_text(holder), control_open=True)
+        return 2
     try:
         rec, A, U = check(repo, channel)
     except Exception as e:  # noqa: BLE001

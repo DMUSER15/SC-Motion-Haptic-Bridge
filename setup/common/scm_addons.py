@@ -745,8 +745,44 @@ def cmd_remove(name, args, say=print):
         except (OSError, ValueError, Refused) as e:
             say("  (its remove step was skipped: %s)" % e)
     _rmtree(os.path.join(addons_dir(), name))
+    left_tap = _remove_own_tap(name)
+    if left_tap:
+        say("  its tap file %s was left by its remove step: removed (the bridge stops sending it a copy at the "
+            "next start)" % left_tap)
+    if os.path.isdir(os.path.join(addons_dir(), name)):
+        say("RESULT addon remove: %s NOT fully removed: some files are in use (close it, then remove again)" % name)
+        return 3
     say("RESULT addon remove: %s removed%s" % (name, "" if rc == 0 else " (its own remove step reported exit code %d)" % rc))
     return 0
+
+
+def _taps_folder():
+    """The bridge's taps folder (scripts/scm_taps.taps_dir, same rule; kept here so this file works alone)."""
+    env = os.environ.get("SC_BRIDGE_CONFIG_DIR")
+    if env:
+        return os.path.join(env, "taps.d")
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "sc-motion", "taps.d")
+
+
+def _remove_own_tap(name):
+    """After an add-on is removed: its tap file (taps.d/<name>.json, named like the add-on by the contract) if its
+    own remove step left it. Only a plain file whose "name" is this add-on. -> the path removed, or None."""
+    path = os.path.join(_taps_folder(), name + ".json")
+    try:
+        if os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path) > 65536:
+            return None
+        with open(path, encoding="utf-8-sig") as f:
+            rec = json.load(f)
+        if not isinstance(rec, dict) or rec.get("name") != name:
+            return None
+        os.remove(path)
+        return path
+    except (OSError, ValueError):
+        return None
 
 
 def main(argv):

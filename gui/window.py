@@ -385,6 +385,24 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.control.run_task("mfd-install", self.control.mfd_install):
             self.pending = ("mfd-install", False, False)
 
+    def remove_mfd(self, name):
+        """The MFD card's Remove button (MFD2 or the old MFD 0.4): asks, then removes it in the background."""
+        title = "MFD2" if name == "mfd2" else "the MFD add-on"
+        extra = ""
+        if name == "mfd2" and self.control.mfd_info().get("installed"):
+            extra = ("\n\nThe old MFD 0.4 is still installed: it starts with motion again once MFD2 is gone "
+                     "(remove it too from its card if you do not want it).")
+        ok = QtWidgets.QMessageBox.question(
+            self, "Remove %s" % title,
+            "Remove %s from this PC?\n\nIt is stopped, its own remove step runs (it takes away its Start menu "
+            "entries) and its program files are deleted. Its settings folder is kept, so a later Install MFD "
+            "brings your layouts back. Motion, SimHub and the bridge are not touched.%s" % (title, extra))
+        if ok != QtWidgets.QMessageBox.Yes:
+            self.control.say("%s not removed (cancelled)" % title)
+            return
+        if self.control.run_task("mfd-remove", self.control.remove_mfd, name):
+            self.pending = ("mfd-remove", False, False)
+
     def mfd_installed_dialog(self, note):
         """After Install MFD: Installed, the tip to press Restart motion, and the tutorial."""
         d = QtWidgets.QDialog(self)
@@ -436,6 +454,15 @@ class MainWindow(QtWidgets.QMainWindow):
             if note:
                 self.control._set(mfd_installed=None)
                 self.mfd_installed_dialog(note)
+            return
+        if kind == "mfd-remove":
+            note = self.control.snapshot().get("mfd_removed")
+            if note:
+                self.control._set(mfd_removed=None)
+                QtWidgets.QMessageBox.information(
+                    self, "%s removed" % note["name"],
+                    "✔ %s is removed. Its settings folder is kept.\n\nThe MFD card now offers Install MFD again "
+                    "if you want it back." % note["name"])
             return
         if kind == "start":
             self.auto_launch()
