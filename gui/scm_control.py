@@ -1843,6 +1843,7 @@ class Control:
         The window asks before calling this (the add-on's installer is a program that runs as you)."""
         import scm_appupdate as AU
         start = self.nline
+        self._set(mfd_installed=None)
         if self.mfd_info().get("installed"):
             self.say("the MFD add-on is already installed; use Update MFD when a newer release is out")
             return False
@@ -1877,15 +1878,19 @@ class Control:
             return False
         if source == "mfd2":
             # MFD2: one native program, no Python modules; its card replaces this one (p_mfd2.py)
+            info2 = self.mfd2_info()
             self.say("MFD2 add-on %s installed. It starts with motion; its card has the configurator."
-                     % (self.mfd2_info().get("version") or "?"))
+                     % (info2.get("version") or "?"))
             if self.st.get("pipeline") == "running":
                 self.say("motion is running: restart motion (Stop, Start) so the bridge sends MFD2 its copy")
+            self._set(mfd_installed=self._installed_note("MFD2", info2.get("version"), info2.get("dir"),
+                                                         offer.get("where") if offer["source"] == "release" else None))
             return True
         info = self.mfd_info()
         self.say("MFD add-on %s installed. Install the Python modules its plan listed (Pillow is required)."
                  % info.get("version", "?"))
         self.mfd_after_change("installed")
+        self._set(mfd_installed=self._installed_note("MFD", info.get("version"), None, None))
         try:
             rec = AU.check_mfd(self.settings)
         except Exception as e:  # noqa: BLE001
@@ -1895,6 +1900,22 @@ class Control:
             self._updates = [r for r in self._updates if r.get("id") != "mfd"] + [rec]
             self._set(updates=[AU.public(r) for r in self._updates])
         return True
+
+    MFD2_TUTORIAL = "docs/CONFIGURATOR_TUTORIAL.md"
+
+    def _installed_note(self, name, version, folder, repo):
+        """What the window's "Installed" message shows after Install MFD (snapshot key mfd_installed):
+        {"name", "version", "motion_running", "tutorial_file": path or None, "tutorial_url": url or None}.
+        The tutorial is MFD2's configurator tutorial: the copy in the installed release (works offline)
+        and its page on GitHub (only for a catalog repo owner/name, never a clone path)."""
+        tfile = os.path.join(folder, *self.MFD2_TUTORIAL.split("/")) if folder else None
+        url = None
+        if repo and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+            url = "https://github.com/%s/blob/main/%s" % (repo, self.MFD2_TUTORIAL)
+        return {"name": name, "version": version or "?",
+                "motion_running": self.st.get("pipeline") == "running",
+                "tutorial_file": tfile if tfile and os.path.isfile(tfile) else None,
+                "tutorial_url": url}
 
     # ---- updates
     def check_updates(self):

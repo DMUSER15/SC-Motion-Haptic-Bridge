@@ -4,6 +4,9 @@
 
 0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. **The platform movement values change** (installer.8): SimHub now gets a yaw heading (below). The version has no "-alpha" any more.
 
+### Installed message for the MFD (installer.12)
+- **After Install MFD a window says it is installed**, tells you to press **Restart motion** (or Start motion) on the Motion bridge card so the MFD display starts, and links to the MFD2 configurator tutorial (on GitHub, or the copy that came with the install).
+
 ### MFD card back (installer.11)
 - **The MFD card is back in Motion Bridge Control**: installer.10 put a copy of the add-on installer next to the uninstaller, and the window used that copy, which could not find the add-on list, so the MFD card disappeared. That copy is no longer installed; running the setup program (Install) removes the one installer.10 left.
 

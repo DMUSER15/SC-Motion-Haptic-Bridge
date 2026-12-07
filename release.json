@@ -24,7 +24,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "4aaf17dd4f494a2560de327ab52b8fceeca3c5020177084f4e2d40882858c046"
+   "sha256": "0abe468188fa7be982ef19fce5ecaf224ff6fb0344961633912d882b7599a6b7"
   },
   "LICENSE": {
    "role": "doc",
@@ -132,7 +132,7 @@
   },
   "gui/scm_control.py": {
    "role": "setup",
-   "sha256": "61c0a453d6292806dfd4c62cbd78861d7bf553ea03af2369fcf6802df8c0c3a9"
+   "sha256": "1b37d3cc274452ee9a60d07792d62717cd4f4f5f352cec7445b007638dbdf10e"
   },
   "gui/scm_ltcheck.py": {
    "role": "setup",
@@ -144,7 +144,7 @@
   },
   "gui/window.py": {
    "role": "setup",
-   "sha256": "06379d81f425cd66d5f065c514ec3f06d6c4587458ca6a04f31562dcd739cd60"
+   "sha256": "0e1fea58cab31338698b211da46ecb5cdb33a9c5523d70b64478a6d42149a69e"
   },
   "plugin/README.md": {
    "role": "plugin",
@@ -420,9 +420,9 @@
   }
  },
  "line": "0.3",
- "motion_values_changed": true,
+ "motion_values_changed": false,
  "name": "SC-Motion-Haptic-Bridge",
  "setup_release": true,
- "tag": "v0.3.0-alpha.installer.11",
- "version": "0.3.0-alpha.installer.11"
+ "tag": "v0.3.0-alpha.installer.12",
+ "version": "0.3.0-alpha.installer.12"
 }

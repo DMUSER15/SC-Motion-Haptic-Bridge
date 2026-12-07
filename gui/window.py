@@ -382,11 +382,61 @@ class MainWindow(QtWidgets.QMainWindow):
         if d.exec() != QtWidgets.QDialog.Accepted:
             self.control.say("MFD not installed (cancelled)")
             return
-        self.control.run_task("mfd-install", self.control.mfd_install)
+        if self.control.run_task("mfd-install", self.control.mfd_install):
+            self.pending = ("mfd-install", False, False)
+
+    def mfd_installed_dialog(self, note):
+        """After Install MFD: Installed, the tip to press Restart motion, and the tutorial."""
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle("%s installed" % note["name"])
+        lay = QtWidgets.QVBoxLayout(d)
+        head = QtWidgets.QLabel("✔ Installed: %s %s" % (note["name"], note["version"]))
+        f = head.font()
+        f.setBold(True)
+        f.setPointSizeF(f.pointSizeF() * 1.2)
+        head.setFont(f)
+        head.setTextFormat(QtCore.Qt.PlainText)
+        lay.addWidget(head)
+        if note.get("motion_running"):
+            tip = ("Tip: press Restart motion on the Motion bridge card to enable the MFD display. "
+                   "The bridge sends the MFD its copy of the telemetry from the next start.")
+        else:
+            tip = ("Tip: press Start motion on the Motion bridge card to enable the MFD display. "
+                   "The MFD starts with motion from now on. (If motion is already running, press Restart motion.)")
+        t = QtWidgets.QLabel(tip)
+        t.setTextFormat(QtCore.Qt.PlainText)
+        t.setWordWrap(True)
+        lay.addWidget(t)
+        if note.get("tutorial_url"):
+            lay.addWidget(ui_base.link_label(note["tutorial_url"], "Open the configurator tutorial (GitHub)"))
+        bb = QtWidgets.QDialogButtonBox()
+        if note.get("tutorial_file"):
+            b = bb.addButton("Tutorial on this PC…", QtWidgets.QDialogButtonBox.HelpRole)
+            b.setToolTip(note["tutorial_file"])
+
+            def show_local():
+                try:
+                    with open(note["tutorial_file"], encoding="utf-8") as fh:
+                        text = fh.read()
+                except OSError as e:
+                    text = "Could not read %s: %s" % (note["tutorial_file"], e)
+                ui_base.show_text(d, "%s configurator tutorial" % note["name"], text, mono=False)
+            b.clicked.connect(show_local)
+        bb.addButton(QtWidgets.QDialogButtonBox.Ok)
+        bb.accepted.connect(d.accept)
+        lay.addWidget(bb)
+        d.setMinimumWidth(480)
+        d.exec()
 
     def _pending_done(self):
         kind, prompt, then_start = self.pending
         self.pending = None
+        if kind == "mfd-install":
+            note = self.control.snapshot().get("mfd_installed")
+            if note:
+                self.control._set(mfd_installed=None)
+                self.mfd_installed_dialog(note)
+            return
         if kind == "start":
             self.auto_launch()
             return
