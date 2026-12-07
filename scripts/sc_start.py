@@ -19,6 +19,9 @@ Order:
      livemotion.crt changed by a patch, key/cert mismatch, expired) asks: abort, or continue
      with a warning that motion telemetry may be disabled. Skipped with a warning if
      sc_lmcert.py is missing.
+     Then the connector version (2026-12-02): python3 ~/sc_lmcert.py connector (read-only). Only a
+     note: a connector the game never starts (an old 1.x) or HaptiSync's 3.x (never connects either) is named with the
+     fix; start-up continues.
   1c. Bridge layout (2026-10-23): the bridge lm_simhub4t.py packs the fields of SimHub's
      registered game definition ("Star Citizen.simdef"); if that file cannot be read or has a
      field the bridge does not support, stop here with the reason.
@@ -95,6 +98,12 @@ def _shared(name):
 
 
 PORTS = _shared("scm_ports")   # the one port table
+# CAPTURE SERVER GUARD (2026-11-23): the game's motion connector does not reconnect when the capture
+# server is restarted while Star Citizen runs (21 Nov: a whole session without motion). When the game
+# runs and a capture server is already up, step 2 asks: [k]eep it (only the bridge and the add-ons
+# start again; the game stays connected), [r]estart it anyway, or [q]uit. Without a terminal: keep.
+# SC_START_CAPTURE_WITH_GAME=keep|restart|quit answers it without a prompt.
+CAPTURE_WITH_GAME = os.environ.get("SC_START_CAPTURE_WITH_GAME", "ask").lower()
 PROC = _shared("scm_proc")     # the one process-matching rule
 
 
@@ -370,8 +379,186 @@ def tail(path, n=20):
         return "(no log)"
 
 
+# ----------------------------------------------------------------------------- PIPELINE OWNER
+# One program runs the motion pipeline at a time: the control window, or this launcher in a terminal
+# (Linux sc_start.py, Windows sc_start_win.py). Each holds an OS lock on LOG_DIR/pipeline.lock while it
+# runs (released by the OS when it exits, also after a crash), so a second one refuses to start instead
+# of stopping the first one's bridge and capture server as "leftovers" (CW-1, Windows tester 1 Dec: a
+# second control window cut the first's motion). Whoever does stop a running bridge or capture server
+# (leftovers, "stop") first writes pipeline.stop.json, so the program that started them can say who
+# stopped them instead of "stopped during play".
+OWNER_LOCK, OWNER_INFO, STOP_NOTE = "pipeline.lock", "pipeline.owner.json", "pipeline.stop.json"
+OWNER_NAMES = {"sc-control": "Motion Bridge Control", "sc-control-dev": "Motion Bridge Control (developer mode)",
+               "sc_start": "the terminal launcher (sc_start.py)", "sc_start_win": "the terminal launcher (sc_start_win.py)"}
+_OWNER = {"fh": None, "program": None}
+
+
+def _try_lock(fh):
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock_close(fh):
+    """Windows releases a msvcrt lock only some time after the handle closes: unlock first."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+    fh.close()
+
+
+def _write_json(path, data):
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def pipeline_owner():
+    """-> {"pid", "program", "since"} of the program that holds the pipeline lock, or None (nobody / unknown)."""
+    path = os.path.join(LOG_DIR, OWNER_LOCK)
+    if _OWNER["fh"] is not None:
+        return _read_json(os.path.join(LOG_DIR, OWNER_INFO))
+    try:
+        fh = open(path, "a+b")
+    except OSError:
+        return None
+    if _try_lock(fh):
+        _unlock_close(fh)             # nobody holds it
+        return None
+    fh.close()
+    return _read_json(os.path.join(LOG_DIR, OWNER_INFO)) or {"pid": None, "program": "", "since": ""}
+
+
+def owner_text(info):
+    if not info:
+        return "another program"
+    name = OWNER_NAMES.get(info.get("program"), info.get("program") or "another program")
+    bits = [("pid %s" % info["pid"]) if info.get("pid") else "", ("since %s" % info["since"]) if info.get("since") else ""]
+    bits = [b for b in bits if b]
+    return name + (" (%s)" % ", ".join(bits) if bits else "")
+
+
+def claim_pipeline(program, wait=0.0):
+    """Become the program that runs the motion pipeline. -> (True, None), or (False, owner info) when another
+    program holds it (after waiting up to `wait` s, used by a window restarting itself). Held until this
+    process exits or release_pipeline(). Calling it again in the holder is a no-op."""
+    if _OWNER["fh"] is not None:
+        return True, None
+    os.makedirs(LOG_DIR, exist_ok=True)
+    path = os.path.join(LOG_DIR, OWNER_LOCK)
+    end = time.monotonic() + max(0.0, wait)
+    while True:
+        try:
+            fh = open(path, "a+b")
+        except OSError as e:
+            say("note: pipeline lock not available (%s); a second start is not detected" % e)
+            return True, None
+        if _try_lock(fh):
+            _OWNER.update(fh=fh, program=program)
+            try:
+                _write_json(os.path.join(LOG_DIR, OWNER_INFO), {"pid": os.getpid(), "program": program,
+                                                                "since": time.strftime("%Y-%m-%d %H:%M:%S")})
+            except OSError:
+                pass
+            return True, None
+        fh.close()
+        if time.monotonic() >= end:
+            return False, pipeline_owner()
+        time.sleep(0.25)
+
+
+def release_pipeline():
+    fh, _OWNER["fh"] = _OWNER["fh"], None
+    if fh is None:
+        return
+    info = _read_json(os.path.join(LOG_DIR, OWNER_INFO))
+    if info and info.get("pid") == os.getpid():
+        try:
+            os.remove(os.path.join(LOG_DIR, OWNER_INFO))
+        except OSError:
+            pass
+    _unlock_close(fh)
+
+
+def note_stop(pids, why):
+    """Before stopping a bridge / capture server / add-on that this process did not start: record who
+    stops it and why, for the program that started it (stop_note_for)."""
+    if not pids:
+        return
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        _write_json(os.path.join(LOG_DIR, STOP_NOTE), {
+            "pids": sorted(int(p) for p in pids), "by_pid": os.getpid(),
+            "by": OWNER_NAMES.get(_OWNER["program"], _OWNER["program"] or os.path.basename(sys.argv[0] or "python")),
+            "why": why, "time": time.time()})
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def stop_note_for(pid, since=None, max_age=120.0):
+    """-> the stop note naming pid (written by another process within max_age s, and after `since`), or None."""
+    note = _read_json(os.path.join(LOG_DIR, STOP_NOTE))
+    if not note or pid not in note.get("pids", []) or note.get("by_pid") == os.getpid():
+        return None
+    t = note.get("time") or 0
+    if time.time() - t > max_age or (since is not None and t < since - 1):
+        return None
+    return note
+
+
+def move_old_motion_taps():
+    """Before every bridge start: move motion taps still in taps.d (0.2.2-alpha.yawvr.1 / .2 wrote the
+    YawVR tap there) to taps.d/motion/, where versions without the YawVR output never read them. The
+    update check cannot do this for an update FROM those versions: their own (older) updater applies
+    the update and has no move step. Uses setup/common/scm_update.py's move_motion_taps (next to this
+    file in a Windows install folder). Never stops the start. -> [(ok, text)]."""
+    here = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+    try:
+        for d in (here, os.path.join(REPO_DIR or "", "setup", "common")):
+            if os.path.isfile(os.path.join(d, "scm_update.py")):
+                if d not in sys.path:
+                    sys.path.append(d)
+                import scm_update
+                break
+        else:
+            return []
+        mover = getattr(scm_update, "move_motion_taps", None)
+        out = mover() if mover else []
+    except Exception as e:  # noqa: BLE001  never stops the start
+        say("note: old motion tap files not checked (%s: %s)" % (type(e).__name__, e))
+        return []
+    for ok, text in out:
+        say(("" if ok else "WARNING: ") + text)
+    return out
+
+
 def start_logged(cmd, name, logname, **kw):
-    """Start a child whose output goes to a rotating log (5 MB, one backup)."""
+    """Start a child whose output goes to a rotating log (5 MB, one backup). Before the bridge (the
+    tee reads the tap files when it starts): move_old_motion_taps()."""
+    if name == "bridge":
+        move_old_motion_taps()
     path = os.path.join(LOG_DIR, logname)
     lg = logging.getLogger(logname)
     lg.setLevel(logging.INFO)
@@ -672,6 +859,11 @@ def cmd_stop():
         wine_cleanup("game")
     else:
         say("RSI Launcher is not running")
+    owner = pipeline_owner()
+    if owner:
+        say("note: %s runs the motion pipeline; it will show that this command stopped it" % owner_text(owner))
+    note_stop([pid for needles in (BRIDGE_NEEDLES, CAPTURE_NEEDLES) for pid, _c in scan(*needles)]
+              + [pid for pid, _n in addon_leftovers()], "python3 ~/sc_start.py stop")
     for needles, name in ((BRIDGE_NEEDLES, "bridge"), (CAPTURE_NEEDLES, "capture server")):
         for pid, cmd in scan(*needles):
             say("stopping %s (pid %d)" % (name, pid))
@@ -682,17 +874,29 @@ def cmd_stop():
     say("done; SimHub left running")
 
 
-def run_lmcert(action):
-    """Run sc_lmcert.py <action>; returns (exit code or None if not run, output text)."""
+def run_lmcert(action, *more, timeout=60):
+    """Run sc_lmcert.py <action> [more...]; returns (exit code or None if not run, output text)."""
     if not os.path.exists(LMCERT_SCRIPT):
         return None, "%s not found" % LMCERT_SCRIPT
     try:
-        r = subprocess.run([sys.executable, LMCERT_SCRIPT, action], capture_output=True,
-                           text=True, timeout=60)
+        r = subprocess.run([sys.executable, LMCERT_SCRIPT, action] + list(more), capture_output=True,
+                           text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return 99, "sc_lmcert.py %s did not finish within 60 s" % action
+        return 99, "sc_lmcert.py %s did not finish within %d s" % (" ".join((action,) + more), timeout)
     out = (r.stdout + r.stderr).strip()
     return r.returncode, out
+
+
+def connector_note():
+    """Name the D-BOX connector version (read-only; never blocks the start). -> exit code or None."""
+    rc, out = run_lmcert("connector")
+    if rc not in (0, 9, 10):            # older sc_lmcert without 'connector', or not found
+        return None
+    last = out.splitlines()[-1] if out else ""
+    say(last if rc == 0 else "WARNING: " + last)
+    if rc == 10:
+        say("  without a working connector the game sends no telemetry: no motion and no shaker effects")
+    return rc
 
 
 def cert_gate(action, what):
@@ -827,8 +1031,11 @@ def _taps_module():
         return None
 
 
+_ADDON_SKIP_SAID = set()     # (name, why) already reported by addon_commands() in this process
+
+
 def addon_commands():
-    """[(name, argv)] of the tap "run" commands to start; prints why a tap is not started."""
+    """[(name, argv)] of the tap "run" commands to start; prints why a tap is not started (once per process)."""
     if os.environ.get("SC_START_NO_ADDONS") == "1":
         say("add-ons not started (SC_START_NO_ADDONS=1)")
         return []
@@ -843,8 +1050,18 @@ def addon_commands():
         argv, why = T.run_command(t, sys.executable)
         if argv:
             out.append((t["name"], argv))
-        elif why:
+        elif why and (t["name"], why) not in _ADDON_SKIP_SAID:
+            _ADDON_SKIP_SAID.add((t["name"], why))
             say("add-on %s: not started (%s); it still gets its telemetry copy on UDP %d" % (t["name"], why, t["port"]))
+    # MFD2 replaces MFD 0.4: with both installed only MFD2 starts (both would fight over the touch
+    # screen and the Stream Deck). SC_START_OLD_MFD=1 starts the old one too.
+    names = [n for n, _ in out]
+    if "mfd2" in names and "mfd" in names and os.environ.get("SC_START_OLD_MFD") != "1":
+        out = [(n, a) for n, a in out if n != "mfd"]
+        why = "MFD2 replaces it; remove it on the MFD card"
+        if ("mfd", why) not in _ADDON_SKIP_SAID:
+            _ADDON_SKIP_SAID.add(("mfd", why))
+            say("add-on mfd (old MFD 0.4): not started (%s)" % why)
     return out
 
 
@@ -865,6 +1082,69 @@ def addon_leftovers(cmds=None):
             if _same_command(cmd, argv):
                 out.append((pid, name))
     return out
+
+
+def stop_leftovers(keep_capture=False, addons=None, why="left over from an earlier run"):
+    """Stop bridges, capture servers (unless keep_capture) and add-ons that are running but were not started
+    by this process. The stop note goes first, so a program that did start them can tell (CW-1).
+    -> [(pid, name)] that were stopped."""
+    found = []
+    for needles, name in ((BRIDGE_NEEDLES, "bridge"), (CAPTURE_NEEDLES, "capture server")):
+        if keep_capture and name == "capture server":
+            continue
+        found += [(pid, name) for pid, _cmd in scan(*needles)]
+    found += [(pid, "add-on %s" % n) for pid, n in addon_leftovers(addons)]
+    note_stop([pid for pid, _n in found], why)
+    for pid, name in found:
+        say("stopping leftover %s (pid %d)" % (name, pid))
+        stop_pid(pid, name)
+    return found
+
+
+def capture_guard(game_running):
+    """CAPTURE SERVER GUARD: -> True = keep the running capture server (start only the bridge and add-ons)."""
+    if not game_running:
+        return False
+    pids = [pid for pid, _c in scan(*CAPTURE_NEEDLES)]
+    if not pids:
+        return False
+    say("Star Citizen is running and a capture server is already up (pid %s). Restarting it cuts the game's "
+        "motion connection and the game does not reconnect: no motion until the game is restarted."
+        % ", ".join(map(str, pids)))
+    ans = CAPTURE_WITH_GAME
+    if ans not in ("keep", "restart", "quit"):
+        if not sys.stdin.isatty():
+            ans = "keep"
+        else:
+            while True:
+                a = input("  [k]eep it (only the bridge and add-ons start again; recommended), [r]estart it anyway, "
+                          "or [q]uit? ").strip().lower()
+                if a in ("k", "keep", "r", "restart", "q", "quit"):
+                    ans = {"k": "keep", "r": "restart", "q": "quit"}.get(a, a)
+                    break
+    if ans == "quit":
+        fail("stopped: you chose not to touch the running capture server", level="warning")
+    if ans == "restart":
+        say("restarting the capture server as you chose; restart the game afterwards for motion")
+        return False
+    return True
+
+
+def lt_preflight():
+    """Read-only: the game's local telemetry switches (sc-launch.sh line, user.cfg) before the launcher starts.
+    Linux only; never stops the start (scm_lt.py next to the bridge's setup/common; missing = no lines)."""
+    if os.name == "nt":
+        return
+    try:
+        d = os.path.join(REPO_DIR, "setup", "common")
+        if d not in sys.path:
+            sys.path.append(d)
+        import scm_lt
+        for c in scm_lt.preflight(SC_LAUNCH, GAME_PREFIX, game_running=False):
+            mark = {"ok": "ok", "warn": "WARNING", "fail": "WARNING", "off": "off", "info": "info"}.get(c["light"], c["light"])
+            say("local telemetry (%s): %s %s" % (c["name"].replace("LT ", ""), mark, c["text"]))
+    except Exception as e:  # noqa: BLE001  an optional check
+        say("local telemetry check skipped (%s)" % e)
 
 
 def start_addons(cmds):
@@ -889,9 +1169,14 @@ def check_addons(warned):
     """Report each add-on that stopped by itself (once). -> the updated set of warned names."""
     for proc, name, log in STATE["addons"]:
         if name not in warned and proc.poll() is not None:
-            say("add-on %s has stopped (exit code %s); motion is not affected. Its log: %s" % (name, proc.returncode, log))
-            if EL is not None:
-                EL.child_exit("add-on %s" % name, proc.returncode, log, during="play")
+            note = stop_note_for(proc.pid)
+            if note:     # stopped on purpose by another program (sc_start.py stop, ...): not a fault
+                say("add-on %s was stopped by another program: %s (pid %s); motion is not affected"
+                    % (name, note.get("by") or "unknown", note.get("by_pid")))
+            else:
+                say("add-on %s has stopped (exit code %s); motion is not affected. Its log: %s" % (name, proc.returncode, log))
+                if EL is not None:
+                    EL.child_exit("add-on %s" % name, proc.returncode, log, during="play")
             warned.add(name)
     return warned
 
@@ -903,12 +1188,17 @@ def cleanup():
     STATE["bridge"] = STATE["server"] = None
 
 
-def fail(msg, trace="", level="error"):
-    say("STOPPED: " + msg)
-    if EL is not None and EL.current() is not None:
+REFUSED = 3     # exit code of a plain refusal (fail(level=None)): not an error, no error log
+
+
+def fail(msg, trace="", level="error", prefix="STOPPED: "):
+    """Stop this run. level None = a plain refusal (nothing went wrong): no error-log entry, no warning box,
+    exit code REFUSED."""
+    say(prefix + msg)
+    if level and EL is not None and EL.current() is not None:
         EL.report(level, text=msg, trace=trace)
     cleanup()
-    sys.exit(1)
+    sys.exit(1 if level else REFUSED)
 
 
 def child_stopped(proc, name, logpath):
@@ -941,7 +1231,7 @@ def run_logged(program, body, closing):
             closing()
         finally:
             if EL is not None:
-                EL.finish(code)
+                EL.finish(0 if code == REFUSED else code)
 
 
 def on_signal(signum, frame):
@@ -958,6 +1248,12 @@ def main():
 
     # 0. update check - see "Order" at the top
     STATE["motion_changed"] = update_gate()
+
+    # 0b. one pipeline at a time - see PIPELINE OWNER
+    ok, owner = claim_pipeline("sc_start")
+    if not ok:
+        fail("%s is running the motion pipeline; nothing was stopped or started. Use that one (control "
+             "window: Restart motion), or close it first." % owner_text(owner), level=None, prefix="NOT STARTED: ")
 
     # 1. things we never stop automatically
     blockers = scan(*BLOCKER_NEEDLES)
@@ -976,6 +1272,7 @@ def main():
 
     # 1b. certificate pre-flight (read-only) - see CERTIFICATE PRE-FLIGHT above
     STATE["cert_ok"] = cert_gate("check", "check")
+    connector_note()
 
     # Only a running StarCitizen.exe counts as "game running". A launcher left in the tray from
     # an earlier session is restarted: sc-launch.sh itself runs 'wineserver -k' on the game
@@ -995,16 +1292,11 @@ def main():
     say("game already running: %s   SimHub already running: %s" % (
         "yes" if game_running else "no", "yes" if simhub_running else "no"))
 
-    # 2. leftovers from an earlier run
-    for needles, name in ((BRIDGE_NEEDLES, "bridge"), (CAPTURE_NEEDLES, "capture server")):
-        for pid, cmd in scan(*needles):
-            say("stopping leftover %s (pid %d)" % (name, pid))
-            stop_pid(pid, name)
+    # 2. leftovers from an earlier run (a capture server serving the running game: see CAPTURE SERVER GUARD)
+    keep_server = capture_guard(game_running)
     addons = addon_commands()
-    for pid, name in addon_leftovers(addons):
-        say("stopping leftover add-on %s (pid %d)" % (name, pid))
-        stop_pid(pid, "add-on %s" % name)
-    busy_tcp = listening("tcp", CAPTURE_PORT_TCP)
+    stop_leftovers(keep_server, addons, "left over from an earlier run (terminal launcher start)")
+    busy_tcp = "" if keep_server else listening("tcp", CAPTURE_PORT_TCP)
     busy_udp = listening("udp", BRIDGE_PORT_UDP)
     if busy_tcp or busy_udp:
         print(busy_tcp)
@@ -1013,13 +1305,18 @@ def main():
             CAPTURE_PORT_TCP, BRIDGE_PORT_UDP))
 
     # 3. capture server
-    srv, srv_log = start_logged(CAPTURE_CMD, "capture server", "capture_server.log")
-    STATE["server"] = srv
-    wait_for(lambda: listening("tcp", CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
-    say("capture server listening on 127.0.0.1:%d" % CAPTURE_PORT_TCP)
-    # 3b. TLS self-test against the certificate the game trusts
-    if not cert_gate("selftest", "self-test"):
-        STATE["cert_ok"] = False
+    srv = srv_log = None
+    if keep_server:
+        say("capture server kept running (pid %s): the game stays connected; TLS self-test skipped" %
+            ", ".join(str(pid) for pid, _c in scan(*CAPTURE_NEEDLES)))
+    else:
+        srv, srv_log = start_logged(CAPTURE_CMD, "capture server", "capture_server.log")
+        STATE["server"] = srv
+        wait_for(lambda: listening("tcp", CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
+        say("capture server listening on 127.0.0.1:%d" % CAPTURE_PORT_TCP)
+        # 3b. TLS self-test against the certificate the game trusts
+        if not cert_gate("selftest", "self-test"):
+            STATE["cert_ok"] = False
 
     # 4. bridge
     brg, brg_log = start_logged(BRIDGE_CMD, "bridge", "bridge.log")
@@ -1093,6 +1390,7 @@ def main():
     if game_running:
         say("game already running; not launching it again")
     else:
+        lt_preflight()
         game = subprocess.Popen([SC_LAUNCH], cwd=GAME_PREFIX, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, start_new_session=True)
         say("started sc-launch.sh (pid %d); its own log is sc-launch.log in the game prefix" % game.pid)
@@ -1109,11 +1407,16 @@ def main():
     told = False
     while True:
         time.sleep(5)
-        if not warned and (brg.poll() is not None or srv.poll() is not None):
+        # a kept capture server is not our child (srv None): watch it by its process
+        srv_gone = srv.poll() is not None if srv is not None else not scan(*CAPTURE_NEEDLES)
+        if not warned and (brg.poll() is not None or srv_gone):
             which = "bridge" if brg.poll() is not None else "capture server"
             say("WARNING: the %s has stopped; motion output has stopped. Run python3 ~/sc_start.py "
                 "again to restart it (the game keeps running)." % which)
-            child_stopped(brg, "bridge", brg_log) if which == "bridge" else child_stopped(srv, "capture server", srv_log)
+            if which == "bridge" or srv is not None:
+                child_stopped(brg, "bridge", brg_log) if which == "bridge" else child_stopped(srv, "capture server", srv_log)
+            elif EL is not None:
+                EL.report("error", text="the kept capture server (not started by this run) has stopped")
             warned = True
         addons_warned = check_addons(addons_warned)
         if scan(GAME_EXE):
@@ -1146,8 +1449,10 @@ if __name__ == "__main__":
                  "       python3 ~/sc_start.py cleanup [game|simhub|all] [--yes] [--rig-off]\n"
                  "                                       (end leftover Wine; lists and asks first)")
     def closing():
+        ours = STATE["bridge"] is not None or STATE["server"] is not None or bool(STATE["addons"])
         cleanup()
-        say("bridge and capture server stopped; SimHub left running")
+        if ours:     # only when this run started something (a refused start stops nothing)
+            say("bridge and capture server stopped; SimHub left running")
         # The app-menu entry sets SC_START_HOLD=1 so its terminal window stays open until
         # Enter, letting you read the last status lines (or an error) before it closes.
         if os.environ.get("SC_START_HOLD") == "1" and sys.stdin.isatty():

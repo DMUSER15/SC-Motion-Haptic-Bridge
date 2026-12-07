@@ -9,7 +9,9 @@ What the launcher does with it
     offers [u]pdate / [s]kip / [q]uit. Without a terminal it only prints the notice.
 
 Where the information comes from
-  - the newest release (pre-releases included) of SC_UPDATE_REPO on GitHub;
+  - the releases (pre-releases included, testing builds never) of SC_UPDATE_REPO on GitHub. Only the
+    newest release of YOUR release line (same major.minor, e.g. 0.3.x) is installed in place; a newer
+    line (0.4.0) comes with a new setup program: the launcher names it and its page, and carries on;
   - that release's release.json (version + sha256 and role of every file), read at the
     release tag. Every downloaded file must match its sha256 before anything is replaced.
 
@@ -85,26 +87,122 @@ def parse_version(text):
 
 
 # ----------------------------------------------------------------------------- network
+def _cert_failure(exc):
+    e = getattr(exc, "reason", exc)
+    return "CERTIFICATE_VERIFY_FAILED" in str(e) or type(e).__name__ == "SSLCertVerificationError"
+
+
+def _fallback_contexts():
+    """Windows certificate fallbacks, best first: truststore (Windows checks the certificate
+    itself; Python's own store reading misses roots a fresh Windows fetched on demand), then the
+    certifi list. Both also come with every pip (pip._vendor), so nothing extra is installed."""
+    import ssl
+    out = []
+    for name in ("truststore", "pip._vendor.truststore"):
+        try:
+            mod = __import__(name, fromlist=["SSLContext"])
+            out.append(lambda m=mod: m.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+            break
+        except Exception:  # noqa: BLE001
+            pass
+    for name in ("certifi", "pip._vendor.certifi"):
+        try:
+            mod = __import__(name, fromlist=["where"])
+            out.append(lambda m=mod: ssl.create_default_context(cafile=m.where()))
+            break
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def _open(req, timeout):
+    """urlopen; on Windows a certificate failure is retried with the fallbacks above."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        if os.name != "nt" or not req.full_url.startswith("https:") or not _cert_failure(e):
+            raise
+        last = e
+    for make in _fallback_contexts():
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=make())
+        except Exception as e:  # noqa: BLE001
+            if not _cert_failure(e):
+                raise
+            last = e
+    raise last
+
+
 def _get(url, timeout=None, limit=MAX_FILE):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout or TIMEOUT) as r:
+    with _open(req, timeout or TIMEOUT) as r:
         data = r.read(limit + 1)
     if len(data) > limit:
         raise ValueError("response larger than %d bytes: %s" % (limit, url))
     return data
 
 
-def latest_release():
-    """The newest non-draft release of REPO_SLUG (pre-releases included), or None."""
+# A testing build (0.3.0-alpha.installer.4, 0.2.3-alpha.yawvr.3): never offered to an install that follows
+# the releases, even if someone publishes it as a release by mistake (RA-1, 2026-12-01).
+TESTING_TAG = re.compile(r"-alpha\.[a-z][a-z0-9]*\.\d+$")
+
+
+def is_testing(tag):
+    return bool(TESTING_TAG.search((tag or "").strip()))
+
+
+def line_of(version):
+    """(major, minor) of a version: its release line. X.Y.0 releases come with a setup program; patches
+    (X.Y.1, X.Y.2 ...) are installed in place. None for an unreadable version."""
+    v = parse_version(version)
+    return v[:2] if v else None
+
+
+_RELEASES = {}
+
+
+def releases():
+    """Every non-draft, version-tagged, non-testing release of REPO_SLUG (pre-releases included), newest
+    first: [(key, release dict)]. Answers are reused for 30 s (the gate asks twice)."""
+    key = (API, REPO_SLUG)
+    hit = _RELEASES.get(key)
+    if hit and time.time() - hit[0] < 30:
+        return hit[1]
     data = json.loads(_get("%s/repos/%s/releases?per_page=30" % (API, REPO_SLUG), limit=4 << 20))
-    best = None
+    out = []
     for r in data if isinstance(data, list) else []:
-        if not isinstance(r, dict) or r.get("draft"):
+        if not isinstance(r, dict) or r.get("draft") or is_testing(r.get("tag_name")):
             continue
         v = parse_version(r.get("tag_name"))
-        if v is not None and (best is None or v > best[0]):
-            best = (v, r)
-    return best[1] if best else None
+        if v is not None:
+            out.append((v, r))
+    out.sort(key=lambda x: x[0], reverse=True)
+    _RELEASES[key] = (time.time(), out)
+    return out
+
+
+def latest_release(line=None):
+    """The newest release (see releases()), or the newest of one line (major, minor), or None."""
+    for v, r in releases():
+        if line is None or v[:2] == tuple(line):
+            return r
+    return None
+
+
+def release_choice(mine):
+    """-> (update, newer_line): update = the newest release of mine's line that is newer than mine (installed
+    in place), newer_line = the newest release of a NEWER line (needs its setup program), each or None."""
+    vm = parse_version(mine)
+    rels = releases()
+    if vm is None:
+        return (rels[0][1] if rels else None), None
+    update = next((r for v, r in rels if v[:2] == vm[:2] and v > vm), None)
+    newer = next((r for v, r in rels if v[:2] > vm[:2]), None)
+    return update, newer
+
+
+def release_page(rel):
+    return (rel or {}).get("html_url") or "https://github.com/%s/releases/tag/%s" % (REPO_SLUG, (rel or {}).get("tag_name", ""))
 
 
 def raw_url(tag, path):
@@ -281,6 +379,47 @@ def _sys_path(*dirs):
             sys.path.insert(0, d)
 
 
+def move_motion_taps():
+    """C-1 (session 57): motion taps (the YawVR output) belong in taps.d/motion/, which versions without
+    the YawVR output never read. 0.2.2-alpha.yawvr.1 / .2 wrote them to taps.d/, where such a version
+    would send them motion next to SimHub. Moves them; self-contained (no scm_taps import), because a
+    rollback runs this after the older scm_taps is back. -> [(ok, text)]."""
+    base = os.environ.get("SC_BRIDGE_CONFIG_DIR")
+    if not base:
+        if os.name == "nt":
+            root = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        else:
+            root = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+        base = os.path.join(root, "sc-motion")
+    taps = os.path.join(base, "taps.d")
+    out = []
+    try:
+        names = sorted(n for n in os.listdir(taps) if n.endswith(".json"))
+    except OSError:
+        return out
+    for n in names:
+        p = os.path.join(taps, n)
+        try:
+            if os.path.islink(p) or not os.path.isfile(p) or os.path.getsize(p) > 65536:
+                continue
+            with open(p, encoding="utf-8-sig") as f:
+                rec = json.load(f)
+            if not (isinstance(rec, dict) and rec.get("motion") is True and rec.get("name") == n[:-5]):
+                continue
+            dst = os.path.join(taps, "motion", n)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if os.path.exists(dst):
+                os.replace(p, "%s.moved-%s" % (p, time.strftime("%Y%m%d_%H%M%S")))
+                out.append((True, "old copy of the motion tap %s renamed (taps.d/motion/%s exists)" % (n, n)))
+            else:
+                os.replace(p, dst)
+                out.append((True, "motion tap %s moved to taps.d/motion/ (a version without the YawVR output "
+                                  "never sends it motion there)" % n))
+        except (OSError, ValueError) as e:
+            out.append((False, "motion tap %s not moved (%s): move it to %s by hand" % (n, e, os.path.join(taps, "motion"))))
+    return out
+
+
 def post_linux(root, home, changes, say):
     """Links, game definition and plugin after the files changed. -> [(ok, text)]."""
     _sys_path(os.path.join(root, "tools"), os.path.join(root, "setup", "linux"), os.path.join(root, "setup", "common"))
@@ -364,6 +503,14 @@ def post_windows(root, home, changes, install_dir, simhub_dir, say):
                     shutil.copy2(dst, os.path.join(b, "SCHaptics.dll." + time.strftime("%Y%m%d_%H%M%S")))
                 shutil.copyfile(built[0], dst)
                 out.append((sha256_file(dst) == sha256_file(built[0]), "plugin installed in %s" % simhub_dir))
+    if os.name == "nt" or os.environ.get("SC_SCM_REG_STANDIN"):
+        try:      # Settings -> Apps shows the new version (0.3.0+: installer step 14)
+            import sc_uninstall_win as UN  # noqa: E402
+            if UN.reg_read() is not None:
+                ok, txt = UN.register(root)
+                out.append((ok, "Settings -> Apps entry: " + txt))
+        except Exception as e:  # noqa: BLE001  never fails an update
+            out.append((True, "Settings -> Apps entry not refreshed (%s)" % e))
     return out
 
 
@@ -438,7 +585,7 @@ def _gate(platform, repo, home, say, game_running, simhub_running, install_dir, 
         return False
     mine = loc["version"]
     try:
-        rel = latest_release()
+        rel, newer = release_choice(mine)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             say("update check: no public releases found (%s); continuing with %s" % (REPO_SLUG, mine))
@@ -448,13 +595,18 @@ def _gate(platform, repo, home, say, game_running, simhub_running, install_dir, 
     except Exception as e:  # noqa: BLE001
         say("update check: GitHub not reachable (%s); continuing with %s" % (getattr(e, "reason", e), mine))
         return False
+    if newer is not None:
+        _loud(say, "NEW RELEASE %s: it comes with a new setup program, so it is not installed here. Download "
+                   "SC-Motion-Setup from %s and run it (it keeps your effects and settings)." % (
+                       newer.get("tag_name"), release_page(newer)))
     if rel is None:
-        say("update check: no release published yet; you have %s" % mine)
+        if newer is None and not releases():
+            say("update check: no release published yet; you have %s" % mine)
+        else:
+            say("update check: up to date (%s)%s" % (mine, "" if newer is None else
+                                                      "; no newer patch of your release line %d.%d" % line_of(mine)))
         return False
     tag = rel.get("tag_name")
-    if parse_version(tag) <= parse_version(mine):
-        say("update check: up to date (%s)" % mine)
-        return False
     page = rel.get("html_url") or "https://github.com/%s/releases" % REPO_SLUG
     _loud(say, "UPDATE AVAILABLE: SC-Motion-Haptic-Bridge %s -> %s (%s)" % (mine, tag, page))
     notes = [x.rstrip() for x in (rel.get("body") or "").splitlines() if x.strip()][:12]
@@ -586,11 +738,11 @@ def _apply(loc, root, home, tag, remote, changes, platform, install_dir, simhub_
         f.write("\n")
     say("%d file(s) updated; old versions in %s" % (len(done), backup))
     if platform == "windows":
-        steps = post_windows(root, home, changes, install_dir, simhub_dir, say)
+        steps = post_windows(root, home, changes, install_dir, simhub_dir, say) + move_motion_taps()
         if install_dir:
             shutil.copyfile(os.path.join(root, MANIFEST), os.path.join(install_dir, MANIFEST))
     else:
-        steps = post_linux(root, home, changes, say)
+        steps = post_linux(root, home, changes, say) + move_motion_taps()
     failed = False
     for ok, txt in steps:
         say(("  done: " if ok else "  NOT DONE: ") + txt)
@@ -817,11 +969,11 @@ def rollback(platform, repo, home, say, game_running, simhub_running, install_di
     say("%d file(s) back at %s; the %s versions are in %s" % (len(restore), old, mine, undo))
     changes = [(x["path"], x.get("role", ""), "changed") for x in files]
     if platform == "windows":
-        steps = post_windows(root, home, changes, install_dir, simhub_dir, say)
+        steps = post_windows(root, home, changes, install_dir, simhub_dir, say) + move_motion_taps()
         if install_dir and os.path.isfile(os.path.join(root, MANIFEST)):
             shutil.copyfile(os.path.join(root, MANIFEST), os.path.join(install_dir, MANIFEST))
     else:
-        steps = post_linux(root, home, changes, say)
+        steps = post_linux(root, home, changes, say) + move_motion_taps()
     failed = False
     for ok, txt in steps:
         say(("  done: " if ok else "  NOT DONE: ") + txt)

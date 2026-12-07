@@ -5,6 +5,9 @@ Arch / CachyOS, from this repository.
   python3 setup/linux/sc_motion_install.py plan  [--game-prefix PATH] [--motion-hw HW]   read-only
   python3 setup/linux/sc_motion_install.py apply [--game-prefix PATH] [--select] [--motion-hw HW]
   python3 setup/linux/sc_motion_install.py motion-hw none|thanos|other   save that choice only
+  python3 setup/linux/sc_motion_install.py connector-fetch [--game-prefix PATH]
+        sc_lmcert.py connector fetch for the chosen prefix (D-BOX's own Motion Core 11.6.0 -> connector
+        1.0.0.20036; needs 7-Zip; game closed). The setup program's Verify page uses it
 
 In a terminal, apply shows a numbered menu when several Star Citizen prefixes are found and none
 is chosen yet; the likely one (named by LUG-Helper's config, with the D-BOX connector) is
@@ -12,7 +15,9 @@ pre-selected, Enter accepts it. --select shows the menu even when a prefix is al
 
 First the DEPENDENCIES are checked and the install locations assigned. apply changes nothing
 at all until every dependency is DONE:
-  D1 prereqs       python-grpcio, python-protobuf, openssl (prints the pacman line; installs nothing)
+  D1 prereqs       python-grpcio, python-protobuf, openssl, 7zip (prints the pacman line; installs nothing).
+                    7-Zip (0.3.1) takes the D-BOX connector 1.0.0.20036 out of D-BOX's own Motion Core
+                    installer for a PC without a working connector (sc_lmcert.py connector fetch)
   D2 star-citizen  the LUG-Helper prefix to use. All prefixes found are listed. An explicit choice
                    wins (--game-prefix, then env SC_GAME_PREFIX, then the one saved by an earlier
                    apply in ~/.config/sc-motion/config.json); without one, a single prefix found is
@@ -22,6 +27,8 @@ at all until every dependency is DONE:
                    copies found elsewhere are listed but never used (sc_motion_guide.py simhub)
   D5 descriptor    scripts/motion_desc.bin in this repository (the capture server's message
                    schema, written by hand in tools/motion_schema.py; nothing to copy)
+  D7 dotnet-sdk    a .NET SDK (builds the SC Haptics plugin, step 8); DONE without one when the
+                   plugin is already installed
 apply saves the assigned locations in ~/.config/sc-motion/config.json, then runs the steps:
    1 dbox-folder    ProgramData\\D-BOX\\Gaming\\LiveMotion\\StarCitizen = copy of LiveMotionConnector
                     (copies only missing files, never overwrites)
@@ -51,10 +58,13 @@ apply saves the assigned locations in ~/.config/sc-motion/config.json, then runs
                     apply asks once in a terminal (Enter = none) and saves the choice with the
                     locations; --motion-hw HW chooses directly; `motion-hw HW` changes only it.
 Then run: python3 setup/linux/sc_motion_verify.py
+A failed step does not stop the others: only the steps that need it are SKIPPED (and say which
+step they wait for); the end lists every step that is NOT DONE. With SCM_EVENTS=1 every row and
+result is also printed as an "@@SCM {json}" line for the setup program (setup/wizard).
 
 apply refuses while StarCitizen.exe runs. Steps that change the game prefix (1, 6) use the
 same backups and safety rules as sc_lmcert.py / sc_certswap.py. Nothing runs as root.
-Exit codes: 0 all DONE, 1 usage, 2 game running, 5 steps left (TODO/BLOCKED),
+Exit codes: 0 all DONE, 1 usage, 2 game or Motion Bridge Control running, 5 steps left (TODO/BLOCKED),
 6 dependencies not met (apply changed nothing).
 """
 import argparse, os, shutil, subprocess, sys
@@ -75,6 +85,10 @@ CRT, KEY = os.path.join(H, "lm.crt"), os.path.join(H, "lm.key")
 ORIG = os.path.join(H, "livemotion.crt.orig")
 DESC = os.path.join(REPO, "scripts", C.DESC_FILE)
 PACMAN = "sudo pacman -S --needed python-grpcio python-protobuf openssl espeak-ng dotnet-sdk"
+PKG = {"grpc": "python-grpcio", "google.protobuf": "python-protobuf", "openssl": "openssl"}
+CLOSE_SIMHUB = {"action": "close", "program": "simhub", "label": "Close SimHub"}
+# steps that need another step (apply: a failed step SKIPs only these; IN-1 / YG-2)
+NEEDS = {2: (1,), 6: (3, 4, 5), 8: (5,), 9: (5,)}
 
 
 class Ctx:
@@ -111,16 +125,21 @@ def s_prereqs(c):
     if not c.openssl:
         miss.append("openssl")
     if miss:
-        return "BLOCKED", "missing: %s. Run: %s" % (", ".join(miss), PACMAN)
+        return "BLOCKED", C.hint("missing: %s. Run: %s" % (", ".join(miss), PACMAN),
+                                 {"action": "pacman", "packages": [PKG[m] for m in miss], "label": "Install them (pacman)"})
     return "DONE", "grpc %s, protobuf %s, openssl" % (mods["grpc"], mods["google.protobuf"])
 
 
 def s_game(c):
     if not c.game:
-        return "BLOCKED", c.problem + (". Install Star Citizen with LUG-Helper (docs/INSTALL-LINUX.md 2)"
-                                       if not c.cands else "")
-    live = os.path.isfile(os.path.join(c.game, L.LIVE_REL, "Bin64", "StarCitizen.exe"))
-    return "DONE", "%s (%s)%s" % (c.game, c.game_src, "" if live else "; LIVE not installed in it yet")
+        return "BLOCKED", C.hint(c.problem + (". Install Star Citizen with LUG-Helper (docs/INSTALL-LINUX.md 2)"
+                                              if not c.cands else ""),
+                                 {"action": "pick", "kind": "game_prefix", "label": "Choose the Star Citizen prefix"},
+                                 None if c.cands else {"action": "doc", "doc": "docs/INSTALL-LINUX.md", "section": "2",
+                                                       "label": "How to install Star Citizen with LUG-Helper"})
+    builds = [ch for ch, _ in L.game_builds(c.game)]
+    return "DONE", "%s (%s)%s" % (c.game, c.game_src, ("; game build %s" % ", ".join(builds)) if builds else
+                                  "; no game build installed in it yet (not needed for the setup)")
 
 
 def s_dbox(c):
@@ -131,9 +150,12 @@ def s_dbox(c):
         return "DONE", det
     rc, _out = run_tool("sc_lmcert.py", "vault", "status", env=c.env)
     if rc == 0:
-        return "BLOCKED", det + ". Your vault has a copy: game closed, run python3 ~/sc_lmcert.py repair, then plan again"
-    return "BLOCKED", (det + ". D-BOX HaptiSync Center is not installed in this prefix. Guided install: "
-                       "python3 setup/linux/sc_motion_guide.py dbox")
+        return "BLOCKED", C.hint(det + ". Your vault has a copy: game closed, run python3 ~/sc_lmcert.py repair, then plan again",
+                                 {"action": "run", "argv": [sys.executable, os.path.join(H, "sc_lmcert.py"), "repair"],
+                                  "label": "Restore it from your vault"})
+    return "BLOCKED", C.hint(det + ". D-BOX HaptiSync Center is not installed in this prefix. Guided install: "
+                             "python3 setup/linux/sc_motion_guide.py dbox",
+                             {"action": "guide", "topic": "dbox", "label": "Start the guided D-BOX install"})
 
 
 def s_folder(c):
@@ -221,6 +243,12 @@ def s_footprint(c):
             return "BLOCKED", "needs step %d" % need
     rc, out = run_tool("sc_lmcert.py", "check", env=c.env)
     if rc in (0, 9):
+        crc, cout = run_tool("sc_lmcert.py", "connector", env=c.env)
+        if crc == 10 and last(cout).endswith(" repair"):
+            return "TODO", last(cout)          # repair puts the working copy saved on this PC back
+        if crc in (9, 10):
+            z = C.sevenzip_note() if crc == 10 else ""
+            return "DONE", last(out) + "; " + last(cout) + ((" " + z) if z else "")
         return "DONE", last(out)
     state, det = C.footprint_todo(c.dc, CRT, "sc_lmcert.py repair")
     if state == "TODO":
@@ -240,8 +268,9 @@ def s_simhub(c):
     others = [x["prefix"] for x in c.simhubs if not x["used"]]
     note = ("; %d other SimHub cop%s found, not used" % (len(others), "y" if len(others) == 1 else "ies")) if others else ""
     if miss:
-        return "BLOCKED", ("not found: %s%s. sc_start.py starts SimHub from ~/linux-simracing-utils only. "
-                           "Guided install: python3 setup/linux/sc_motion_guide.py simhub" % (", ".join(miss), note))
+        return "BLOCKED", C.hint("not found: %s%s. sc_start.py starts SimHub from ~/linux-simracing-utils only. "
+                                 "Guided install: python3 setup/linux/sc_motion_guide.py simhub" % (", ".join(miss), note),
+                                 {"action": "guide", "topic": "simhub", "label": "Start the guided SimHub install"})
     return "DONE", c.shdir + note
 
 
@@ -250,7 +279,7 @@ def s_simdef(c):
         return "BLOCKED", "needs D4"
     st, det = SD.state(L.simdef_place(REPO, c.shdir))
     if st == "TODO" and L.scan(L.SIMHUB_EXE):
-        return "BLOCKED", "SimHub is running; close it, then apply again (%s)" % det
+        return "BLOCKED", C.hint("SimHub is running; close it, then apply again (%s)" % det, CLOSE_SIMHUB)
     return st, det
 
 
@@ -265,10 +294,10 @@ def s_plugin(c):
     src = os.path.join(H, "sc_haptics", "src", "SCHaptics.csproj")
     if not os.path.exists(src):
         return "BLOCKED", "plugin source not in ~/sc_haptics/src (step 5 links it)"
-    if not L.which("dotnet"):
-        return "BLOCKED", "dotnet SDK missing: sudo pacman -S --needed dotnet-sdk"
+    if not C.dotnet_sdks(L.which("dotnet")):
+        return "BLOCKED", C.hint("no .NET SDK: sudo pacman -S --needed dotnet-sdk", DOTNET_FIX)
     if L.scan(L.SIMHUB_EXE):
-        return "BLOCKED", "SimHub is running; close it, then apply again"
+        return "BLOCKED", C.hint("SimHub is running; close it, then apply again", CLOSE_SIMHUB)
     return "TODO", "dotnet build + sc_haptics_install.py install"
 
 
@@ -277,14 +306,34 @@ def a_plugin(c):
     env = dict(c.env, DOTNET_CLI_TELEMETRY_OPTOUT="1")
     r = subprocess.run(["dotnet", "build", csproj, "-c", "Release"], capture_output=True, text=True, env=env)
     if r.returncode:
-        print("\n".join("      " + x for x in (r.stdout + r.stderr).strip().splitlines()[-15:]))
-        return False, "dotnet build failed"
+        lines = (r.stdout + r.stderr).strip().splitlines()
+        print("\n".join("      " + x for x in lines[-15:]))
+        errs = [x.strip() for x in lines if ": error " in x]
+        return False, C.hint("dotnet build failed" + (": " + errs[0][-200:] if errs else ""),
+                             output=(errs[:10] or lines[-15:]))
     rc, out = run_tool("sc_haptics_install.py", "install", env=c.env)
     print("\n".join("      " + x for x in out.splitlines()))
     return rc == 0, last(out)
 
 
 MENUS = ((L.DESKTOP, "sc_start.py", L.desktop_entry), (L.DESKTOP_CLEAN, "sc_motion_clean.py", L.clean_desktop_entry))
+
+
+DOTNET_FIX = {"action": "pacman", "packages": ["dotnet-sdk"], "label": "Install the .NET SDK (pacman)"}
+
+
+def s_dotnet(c):
+    """D7: a .NET SDK builds the SC Haptics plugin (step 8); required (user decision 2026-12-01),
+    DONE without one when the plugin is already installed."""
+    sdks = C.dotnet_sdks(L.which("dotnet"))
+    if sdks:
+        return "DONE", ".NET SDK %s" % sdks[-1]
+    rc, out = run_tool("sc_haptics_install.py", "check", env=c.env)
+    if rc == 0:
+        return "DONE", "not needed now: the SC Haptics plugin is already installed"
+    why = "Only the .NET runtime is installed, not the SDK." if L.which("dotnet") else "Not installed."
+    return "BLOCKED", C.hint("%s The SDK builds the SC Haptics plugin for SimHub. Run: "
+                             "sudo pacman -S --needed dotnet-sdk" % why, DOTNET_FIX)
 
 
 def s_menu(c):
@@ -343,6 +392,7 @@ DEPS = [
     ("D3", "dbox", s_dbox),
     ("D4", "simhub", s_simhub),
     ("D5", "descriptor", s_desc),
+    ("D7", "dotnet-sdk", s_dotnet),
 ]
 STEPS = [
     (1, "dbox-folder", s_folder, a_folder),
@@ -366,13 +416,19 @@ def check(fn, c):
 
 
 def show_locations(c):
+    C.event("location", kind="game_prefix", title="Star Citizen (LUG-Helper) prefix", path=c.game, how=c.game_src,
+            problem=c.problem, candidates=[{"path": x["path"], "sources": x["sources"], "live": x["live"], "builds": x.get("builds") or [], "dbox": x["dbox"]}
+                                           for x in c.cands])
+    C.event("location", kind="simhub_dir", title="SimHub", path=c.shdir, how="sc_start.py starts this one",
+            problem=None, candidates=[{"path": x["prefix"], "sources": ["used" if x["used"] else "not used"]}
+                                      for x in c.simhubs])
     print("Star Citizen (LUG-Helper) prefixes found:")
     if not c.cands:
         print("  none")
     for x in c.cands:
         mark = "->" if c.game and os.path.realpath(x["path"]) == os.path.realpath(c.game) else "  "
-        print("  %s %s  [%s]  LIVE %s, D-BOX connector %s" % (mark, x["path"], ", ".join(x["sources"]),
-              "yes" if x["live"] else "no", "yes" if x["dbox"] else "no"))
+        print("  %s %s  [%s]  game build %s, D-BOX connector %s" % (mark, x["path"], ", ".join(x["sources"]),
+              ", ".join(x.get("builds") or []) or "none", "yes" if x["dbox"] else "no"))
     if c.game and not any(os.path.realpath(x["path"]) == os.path.realpath(c.game) for x in c.cands):
         print("  -> %s  [%s]" % (c.game, c.game_src))
     print("SimHub copies found:")
@@ -393,12 +449,14 @@ def show_plan(c):
     for n, name, chk in DEPS:
         st, det = check(chk, c)
         dstates.append(st)
+        C.emit_row("dep", n, name, st, det)
         print("  %-3s %-14s %-8s %s" % (n, name, st, det))
     print("Install steps:")
     states = []
     for n, name, chk, _ in STEPS:
         st, det = check(chk, c)
         states.append(st)
+        C.emit_row("step", n, name, st, det)
         print("  %-3s %-14s %-8s %s" % (n, name, st, det))
     env = L.script_env(c.game, c.shdir)
     if env:
@@ -411,8 +469,10 @@ def show_plan(c):
     if any(x != "DONE" for x in dstates):
         print("RESULT: dependencies not met (%d of %d DONE); apply will change nothing until they are"
               % (dstates.count("DONE"), len(dstates)))
+        C.event("result", code=6)
         return 6
     left = [x for x in states if x in ("TODO", "BLOCKED")]
+    C.event("result", code=0 if not left else 5)
     if not left:
         print("RESULT: all steps DONE; next: python3 %s" % os.path.join(REPO, "setup/linux/sc_motion_verify.py"))
         return 0
@@ -423,6 +483,15 @@ def show_plan(c):
 def do_apply(option, select, motion_hw=None):
     if L.scan(L.GAME_EXE):
         print("REFUSED: StarCitizen.exe is running. Quit the game first.")
+        C.event("refused", why="game", detail="Star Citizen is running")
+        C.event("result", code=2)
+        return 2
+    holder = C.pipeline_holder()
+    if holder:
+        text = C.pipeline_holder_text(holder)
+        print("REFUSED: " + text)
+        C.event("refused", why="control", detail=text)
+        C.event("result", code=2)
         return 2
     picked, how, _, problem = L.pick_game_prefix(option, force_menu=select)
     if picked and how == "chosen in the menu":
@@ -436,7 +505,9 @@ def do_apply(option, select, motion_hw=None):
         show_locations(c)
         print("Dependencies not met, nothing was changed:")
         for n, name, (st, det) in bad:
+            C.emit_row("dep", n, name, st, det)
             print("  %-3s %-14s %-8s %s" % (n, name, st, det))
+        C.event("result", code=6)
         return 6
     cfg = L.load_config()
     hw, hw_how = MH.choose(motion_hw, cfg, menu=True)
@@ -447,16 +518,7 @@ def do_apply(option, select, motion_hw=None):
     print("  Star Citizen prefix: %s" % c.game)
     print("  SimHub:              %s" % c.shdir)
     print("  Motion hardware:     %s (%s; optional)" % (MH.SHORT[hw], hw_how))
-    for n, name, chk, act in STEPS:
-        st, det = check(chk, c)
-        if st == "TODO" and act:
-            print("  %-3s %-14s applying: %s" % (n, name, det))
-            ok, res = act(c)
-            print("  %-3s %-14s %s %s" % (n, name, "done:" if ok else "FAILED:", res))
-            if not ok:
-                print("Stopped at step %s. Nothing after it was changed." % n)
-                C.errlog_report("error", "installer step %s (%s) failed: %s" % (n, name, res))
-                break
+    C.apply_steps(STEPS, lambda chk: check(chk, c), lambda act: act(c), NEEDS)
     print()
     return show_plan(Ctx(option))
 
@@ -473,6 +535,18 @@ def save_motion_hw(hw):
     return 0
 
 
+def connector_fetch(c):
+    """sc_lmcert.py connector fetch with the prefix's environment; output streams through (long download)."""
+    if not c.game:
+        print("connector fetch: no Star Citizen prefix chosen (%s)" % (c.problem or "run plan first"))
+        return 2
+    p = os.path.join(H, "sc_lmcert.py")
+    if not os.path.exists(p):
+        p = os.path.join(REPO, "scripts", "sc_lmcert.py")
+    sys.stdout.flush()
+    return subprocess.call([sys.executable, p, "connector", "fetch"], env=c.env)
+
+
 def main(argv):
     if len(argv) > 1 and argv[1] == "addon":      # optional add-ons (setup/common/scm_addons.py)
         import scm_addons
@@ -484,6 +558,11 @@ def main(argv):
     ap.add_argument("--motion-hw", dest="motion_hw")
     ap.add_argument("value", nargs="?")
     a, extra = ap.parse_known_args(argv[1:])
+    if a.cmd == "connector-fetch":
+        if extra or a.value or a.select or a.motion_hw:
+            print(__doc__)
+            return 1
+        return connector_fetch(Ctx(a.game_prefix))
     if a.cmd == "motion-hw":
         if not MH.valid(a.value) or extra or a.select or a.motion_hw or a.game_prefix:
             print(__doc__)

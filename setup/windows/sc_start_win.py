@@ -5,8 +5,8 @@ check it, start SimHub, wait for the rig, then start the RSI Launcher.
     py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py         start everything
     py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py stop    stop a capture server / bridge left running
     py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py rollback    undo the newest update (asks first)
-    py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py gui     open the control window instead (needs PySide6;
-                                                          Start menu: "Star Citizen Motion - Control window")
+    py -3 %USERPROFILE%\\sc-motion\\sc_start_win.py gui     open Motion Bridge Control instead (needs PySide6;
+                                                          Start menu: "Motion Bridge Control")
 
 Same order and checks as sc_start.py on Linux, reusing its helpers (imported unchanged):
   0  update check (scm_update.py): newer public release? Pause only then; [u]pdate replaces
@@ -122,14 +122,14 @@ def cached_processes(ttl=1.0):
     return processes
 
 
-def run_lmcert(action):
+def run_lmcert(action, *more, timeout=60):
     if not os.path.exists(CERT_WIN):
         return None, "%s not found" % CERT_WIN
     try:
-        r = subprocess.run([sys.executable, CERT_WIN, "lmcert", action], capture_output=True,
-                           text=True, timeout=60)
+        r = subprocess.run([sys.executable, CERT_WIN, "lmcert", action] + list(more), capture_output=True,
+                           text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return 99, "sc_cert_win.py lmcert %s did not finish within 60 s" % action
+        return 99, "sc_cert_win.py lmcert %s did not finish within %d s" % (" ".join((action,) + more), timeout)
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
@@ -186,31 +186,36 @@ def control_window_entry(quiet=False):
     try:
         changed, text = winshortcut.ensure_control_entry(HERE, REPO_DIR, sys.executable)
     except Exception as e:  # noqa: BLE001  a missing shortcut never stops the pipeline
-        return "" if quiet else "control window entry not created (%s)" % e
+        return "" if quiet else "Motion Bridge Control entry not created (%s)" % e
     return text if changed else ""
 
 
 def cmd_gui():
     """Open the control window (same as the Start menu entry). -> exit code."""
     if not REPO_DIR or not os.path.isfile(os.path.join(REPO_DIR, "gui", "sc_control.py")):
-        S.say("the control window is in the repository folder's gui\\ (folder saved by the installer: %s). "
+        S.say("Motion Bridge Control is in the repository folder's gui\\ (folder saved by the installer: %s). "
               "Download the release and run Install-SCMotion.ps1 -Apply from it." % (REPO_DIR or "none"))
         return 1
     try:
         import PySide6  # noqa: F401
     except ImportError:
-        S.say("the control window needs PySide6: py -3 -m pip install --user PySide6")
+        S.say("Motion Bridge Control needs PySide6: py -3 -m pip install --user PySide6")
         return 2
     pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     exe = pyw if os.path.isfile(pyw) else sys.executable
     subprocess.Popen([exe, os.path.join(REPO_DIR, "gui", "sc_control.py")], cwd=REPO_DIR,
                      creationflags=DETACHED, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    S.say("control window started")
+    S.say("Motion Bridge Control started")
     return 0
 
 
 def cmd_stop():
     os.makedirs(LOG_DIR, exist_ok=True)
+    owner = S.pipeline_owner()
+    if owner:
+        S.say("note: %s runs the motion pipeline; it will show that this command stopped it" % S.owner_text(owner))
+    S.note_stop([pid for needles in (S.BRIDGE_NEEDLES, S.CAPTURE_NEEDLES) for pid, _c in S.scan(*needles)]
+                + [pid for pid, _n in S.addon_leftovers()], "sc_start_win.py stop")
     for needles, name in ((S.BRIDGE_NEEDLES, "bridge"), (S.CAPTURE_NEEDLES, "capture server")):
         for pid, cmd in S.scan(*needles):
             S.say("stopping %s (pid %d)" % (name, pid))
@@ -249,6 +254,10 @@ def main():
     note = control_window_entry()
     if note:
         S.say(note)
+    ok, owner = S.claim_pipeline("sc_start_win")   # one pipeline at a time (sc_start.py PIPELINE OWNER)
+    if not ok:
+        S.fail("%s is running the motion pipeline; nothing was stopped or started. Use that one (control "
+               "window: Restart motion), or close it first." % S.owner_text(owner), level=None, prefix="NOT STARTED: ")
 
     blockers = S.scan(*S.BLOCKER_NEEDLES)
     if blockers:
@@ -272,15 +281,10 @@ def main():
     S.say("game already running: %s   SimHub already running: %s" % (
         "yes" if game_running else "no", "yes" if simhub_running else "no"))
 
-    for needles, name in ((S.BRIDGE_NEEDLES, "bridge"), (S.CAPTURE_NEEDLES, "capture server")):
-        for pid, cmd in S.scan(*needles):
-            S.say("stopping leftover %s (pid %d)" % (name, pid))
-            stop_pid(pid, name)
+    keep_server = S.capture_guard(game_running)    # the game does not reconnect to a new capture server
     addons = S.addon_commands()
-    for pid, name in S.addon_leftovers(addons):
-        S.say("stopping leftover add-on %s (pid %d)" % (name, pid))
-        stop_pid(pid, "add-on %s" % name)
-    busy_tcp = S.listening("tcp", S.CAPTURE_PORT_TCP)
+    S.stop_leftovers(keep_server, addons, "left over from an earlier run (terminal launcher start)")
+    busy_tcp = "" if keep_server else S.listening("tcp", S.CAPTURE_PORT_TCP)
     busy_udp = S.listening("udp", S.BRIDGE_PORT_UDP)
     if busy_tcp or busy_udp:
         print(busy_tcp)
@@ -289,12 +293,17 @@ def main():
         S.fail("port %d/tcp or %d/udp is in use by %s. If that is D-BOX's Motion Engine, see "
                "docs/INSTALL-WINDOWS.md (port 61666)" % (S.CAPTURE_PORT_TCP, S.BRIDGE_PORT_UDP, who or "another program"))
 
-    srv, srv_log = S.start_logged(S.CAPTURE_CMD, "capture server", "capture_server.log")
-    S.STATE["server"] = srv
-    S.wait_for(lambda: S.listening("tcp", S.CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
-    S.say("capture server listening on 127.0.0.1:%d" % S.CAPTURE_PORT_TCP)
-    if not S.cert_gate("selftest", "self-test"):
-        S.STATE["cert_ok"] = False
+    srv = srv_log = None
+    if keep_server:
+        S.say("capture server kept running (pid %s): the game stays connected; TLS self-test skipped" %
+              ", ".join(str(pid) for pid, _c in S.scan(*S.CAPTURE_NEEDLES)))
+    else:
+        srv, srv_log = S.start_logged(S.CAPTURE_CMD, "capture server", "capture_server.log")
+        S.STATE["server"] = srv
+        S.wait_for(lambda: S.listening("tcp", S.CAPTURE_PORT_TCP), srv, "capture server", srv_log, 15)
+        S.say("capture server listening on 127.0.0.1:%d" % S.CAPTURE_PORT_TCP)
+        if not S.cert_gate("selftest", "self-test"):
+            S.STATE["cert_ok"] = False
 
     brg, brg_log = S.start_logged(S.BRIDGE_CMD, "bridge", "bridge.log")
     S.STATE["bridge"] = brg
@@ -370,11 +379,15 @@ def main():
     stop_at = None
     while True:
         time.sleep(5)
-        if not warned and (brg.poll() is not None or srv.poll() is not None):
+        srv_gone = srv.poll() is not None if srv is not None else not S.scan(*S.CAPTURE_NEEDLES)
+        if not warned and (brg.poll() is not None or srv_gone):
             which = "bridge" if brg.poll() is not None else "capture server"
             S.say("WARNING: the %s has stopped; motion output has stopped. Start this again to "
                   "restart it (the game keeps running)." % which)
-            S.child_stopped(brg, "bridge", brg_log) if which == "bridge" else S.child_stopped(srv, "capture server", srv_log)
+            if which == "bridge" or srv is not None:
+                S.child_stopped(brg, "bridge", brg_log) if which == "bridge" else S.child_stopped(srv, "capture server", srv_log)
+            elif S.EL is not None:
+                S.EL.report("error", text="the kept capture server (not started by this run) has stopped")
             warned = True
         addons_warned = S.check_addons(addons_warned)
         now = bool(S.scan(S.GAME_EXE))
@@ -408,8 +421,10 @@ if __name__ == "__main__":
     if sys.argv[1:]:
         sys.exit(__doc__)
     def closing():
+        ours = S.STATE["bridge"] is not None or S.STATE["server"] is not None or bool(S.STATE["addons"])
         S.cleanup()
-        S.say("bridge and capture server stopped; SimHub and the RSI Launcher left running")
+        if ours:
+            S.say("bridge and capture server stopped; SimHub and the RSI Launcher left running")
         if os.environ.get("SC_START_HOLD") == "1" and sys.stdin.isatty():
             try:
                 input("Press Enter to close this window. ")

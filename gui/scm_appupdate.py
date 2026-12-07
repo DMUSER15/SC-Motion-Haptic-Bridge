@@ -147,6 +147,7 @@ def git_check(root, version_at, changelog="CHANGELOG.md"):
     res["ahead"] = int(n) if rc == 0 and n.isdigit() else 0
     rc, st = git(root, "status", "--porcelain", "--untracked-files=no")
     res["dirty"] = rc == 0 and bool(st.strip())
+    res["dirty_files"] = changed_files(root) if res["dirty"] else []
     if res["behind"]:
         rc, files = git(root, "diff", "--name-only", "HEAD...@{u}")
         res["files"] = [f for f in files.splitlines() if f.strip()] if rc == 0 else []
@@ -190,18 +191,37 @@ def version_newer(a, b):
         return False
 
 
-def recheck_git(root):
+# Your own files in the bridge clone: local changes there never block an update and are put back after it
+# (scm_update.PROTECTED: config/effects.json, your effect tuning, linked to ~/sc_haptics/effects.json).
+KEEP_LOCAL = tuple(getattr(U, "PROTECTED", ("config/effects.json",)))
+
+
+def changed_files(root):
+    """-> tracked files with local changes (staged or not), relative to the clone."""
+    rc, out = git(root, "diff", "--name-only", "HEAD")
+    return [x.strip() for x in out.splitlines() if x.strip()] if rc == 0 else []
+
+
+def recheck_git(root, keep=()):
     """Local changes or local commits made since the check. -> reason or None."""
     rc, st = git(root, "status", "--porcelain", "--untracked-files=no")
     if rc:
         return "git status failed (%s)" % st[-200:]
     rc, n = git(root, "rev-list", "--count", "@{u}..HEAD")
-    return blocked_git({"dirty": bool(st.strip()), "ahead": int(n) if rc == 0 and n.isdigit() else 0})
+    dirty = bool(st.strip())
+    return blocked_git({"dirty": dirty, "dirty_files": changed_files(root) if dirty else [],
+                        "ahead": int(n) if rc == 0 and n.isdigit() else 0}, keep)
 
 
-def blocked_git(r):
+def blocked_git(r, keep=()):
+    """-> why the clone cannot be fast-forwarded, or None. Local changes only in `keep` files do not block."""
     if r["dirty"]:
-        return "the clone has local changes that are not committed (commit or stash them, then update)"
+        files = r.get("dirty_files") or []
+        other = [f for f in files if f not in keep]
+        if other or not files:
+            shown = ", ".join(other[:5]) + (" and %d more" % (len(other) - 5) if len(other) > 5 else "")
+            return ("the clone has local changes that are not committed%s (commit or stash them, then update)"
+                    % ((": " + shown) if shown else ""))
     if r["ahead"]:
         return "the clone has %d local commit(s) that are not on the remote (push them or update by hand)" % r["ahead"]
     return None
@@ -212,10 +232,41 @@ def ff_merge(root):
     return rc == 0, out
 
 
+def ff_merge_keeping(root, keep, say):
+    """Fast-forward with local changes in `keep` files: their content is saved, the files are set back to the
+    committed version, the clone is fast-forwarded, and the saved content is written back in every case (also
+    when the update changed those files: yours wins, like the release updater). -> (ok, text, [kept paths])."""
+    saved = {}
+    for rel in [f for f in changed_files(root) if f in keep]:
+        path = os.path.join(root, *rel.split("/"))
+        try:
+            with open(path, "rb") as f:
+                saved[rel] = f.read()
+        except OSError as e:
+            return False, "could not read your %s (%s)" % (rel, e), []
+    try:
+        for rel in saved:
+            rc, out = git(root, "checkout", "--", rel)
+            if rc:
+                return False, "git checkout %s failed (%s)" % (rel, out[-200:]), []
+        ok, out = ff_merge(root)
+        return ok, out, sorted(saved)
+    finally:
+        for rel, data in saved.items():
+            path = os.path.join(root, *rel.split("/"))
+            tmp = path + ".sc_tmp"
+            try:
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, path)
+            except OSError as e:
+                say("WARNING: could not put your %s back (%s); a copy of it is in %s if it was written" % (rel, e, tmp))
+
+
 # ------------------------------------------------------------------ the apps
 def app_record(app_id, title, **kw):
     d = {"id": app_id, "title": title, "installed": True, "kind": "", "where": "", "current": None,
-         "url": "", "release_url": "", "changes": "",
+         "url": "", "release_url": "", "changes": "", "setup_needed": None,
          "available": None, "update": False, "summary": [], "motion": False, "motion_files": [],
          "needs_simhub_closed": False, "blocked": None, "problem": None, "notes": []}
     d.update(kw)
@@ -232,19 +283,28 @@ def check_bridge(repo=REPO):
             mfiles = [p for p in r["files"] if role_of(p) in U.MOTION_ROLES]
             rec.update(update=True, summary=r["summary"], changes=r.get("changes", ""), motion=bool(mfiles), motion_files=mfiles,
                        needs_simhub_closed=any(role_of(p) == "simdef" or p.startswith("plugin/src/") for p in r["files"]),
-                       blocked=blocked_git(r), notes=["%d commit(s) on %s" % (r["behind"], r["upstream"])],
+                       blocked=blocked_git(r, KEEP_LOCAL), notes=["%d commit(s) on %s" % (r["behind"], r["upstream"])]
+                       + ["your local changes in %s are kept" % f for f in r.get("dirty_files", []) if f in KEEP_LOCAL],
                        _files=r["files"])
         return rec
     if loc["kind"] in ("release", "git-public"):
         rec = app_record("bridge", "Motion bridge (SC Motion Haptic Bridge)", kind=loc["kind"], where=loc["root"],
-                         current=loc["version"], url="https://github.com/%s" % U.REPO_SLUG)
+                         current=loc["version"], url="https://github.com/%s" % U.REPO_SLUG, notes=[])
         try:
-            rel = U.latest_release()
+            if hasattr(U, "release_choice"):
+                rel, newer = U.release_choice(loc["version"])
+            else:   # an older scm_update next to a newer window (cannot happen after an update; tests)
+                rel, newer = U.latest_release(), None
         except Exception as e:  # noqa: BLE001
             rec["problem"] = "GitHub not reachable (%s)" % getattr(e, "reason", e)
             return rec
+        if newer is not None:
+            # a newer release line (X.Y.0) comes with its own setup program: not installed in place
+            rec["setup_needed"] = {"version": newer.get("tag_name"), "url": U.release_page(newer)}
+            rec["notes"] = ["%s is out: it comes with a new setup program (download it from its release page and "
+                            "run it; your effects and settings are kept)" % newer.get("tag_name")]
         if rel is None or not version_newer(rel.get("tag_name"), loc["version"]):
-            rec["available"] = rel.get("tag_name") if rel else None
+            rec["available"] = rel.get("tag_name") if rel else (newer.get("tag_name") if newer else loc["version"])
             return rec
         tag = rel["tag_name"]
         try:
@@ -262,7 +322,8 @@ def check_bridge(repo=REPO):
         mfiles = [p for p, r, _ in changes if r in U.MOTION_ROLES]
         rec.update(motion=bool(mfiles) or bool(remote.get("motion_values_changed")), motion_files=mfiles,
                    needs_simhub_closed=any(r == "simdef" or p.startswith("plugin/src/") for p, r, _ in changes),
-                   notes=["%d file(s) change" % len(changes)], _loc=loc, _tag=tag, _remote=remote, _changes=changes)
+                   notes=["%d file(s) change" % len(changes)] + rec.get("notes", []), _loc=loc, _tag=tag,
+                   _remote=remote, _changes=changes)
         return rec
     return app_record("bridge", "Motion bridge (SC Motion Haptic Bridge)", kind=loc["kind"], where=loc.get("root") or "",
                       problem=loc["detail"])
@@ -383,22 +444,34 @@ def check_mfd(settings=None):
     return rec
 
 
-def release_info(slug):
+def _tag_version(tag, prefix):
+    tag = tag if isinstance(tag, str) else ""
+    if prefix:
+        if not tag.startswith(prefix):
+            return None
+        tag = tag[len(prefix):]
+    return U.parse_version(tag)
+
+
+def release_info(slug, prefix=None):
     """Newest GitHub release of slug -> {tag, version, release_url, notes, changelog} or None. changelog =
-    the release's CHANGELOG.md ("" when it cannot be read). Raises when GitHub cannot be reached."""
+    the release's CHANGELOG.md ("" when it cannot be read). Raises when GitHub cannot be reached.
+    prefix (a catalog entry's tag_prefix): only tags starting with it count; without one only plain
+    version tags, so two add-ons can share a repository (MFD2 "mfd2-v…", old MFD "v0.4.…")."""
     import urllib.parse
-    data = json.loads(U._get("%s/repos/%s/releases?per_page=10" % (U.API, slug), limit=2 << 20))
-    rels = [r for r in data if isinstance(r, dict) and not r.get("draft") and U.parse_version(r.get("tag_name")) is not None]
+    data = json.loads(U._get("%s/repos/%s/releases?per_page=30" % (U.API, slug), limit=2 << 20))
+    rels = [r for r in data if isinstance(r, dict) and not r.get("draft") and _tag_version(r.get("tag_name"), prefix) is not None]
     if not rels:
         return None
-    best = max(rels, key=lambda r: U.parse_version(r["tag_name"]))
+    best = max(rels, key=lambda r: _tag_version(r["tag_name"], prefix))
     tag = best["tag_name"]
     try:
         cl = U._get("%s/%s/%s/CHANGELOG.md" % (U.RAW, slug, urllib.parse.quote(tag, safe="")), limit=2 << 20)
         cl = cl.decode("utf-8", "replace") if isinstance(cl, bytes) else str(cl)
     except Exception:  # noqa: BLE001  the notes still work without it
         cl = ""
-    return {"tag": tag, "version": tag[1:] if tag[:1] in "vV" and tag[1:2].isdigit() else tag,
+    bare = tag[len(prefix):] if prefix else tag
+    return {"tag": tag, "version": bare[1:] if bare[:1] in "vV" and bare[1:2].isdigit() else bare,
             "release_url": str(best.get("html_url") or "https://github.com/%s/releases/tag/%s" % (slug, tag)),
             "notes": str(best.get("body") or "").strip(), "changelog": cl}
 
@@ -440,14 +513,17 @@ def apply(rec, say, game_running, simhub_running, home=HOME, platform="linux", i
     if rec.get("needs_simhub_closed") and simhub_running():
         return False, "%s: close SimHub first (the game definition or the plugin changes)" % rec["title"], False
     if rec.get("kind") == "git":
-        why = recheck_git(rec["where"])
+        why = recheck_git(rec["where"], KEEP_LOCAL if rec["id"] == "bridge" else ())
         if why:
             return False, "%s: %s; nothing was changed" % (rec["title"], why), False
     if rec["id"] == "bridge" and rec["kind"] == "git":
-        ok, out = ff_merge(rec["where"])
+        ok, out, kept = ff_merge_keeping(rec["where"], KEEP_LOCAL, say)
         if not ok:
             return False, "git could not fast-forward (%s); nothing was changed" % out[-300:], False
         say("bridge: fast-forwarded to %s" % rec["available"])
+        for rel in kept:
+            say("  kept: your %s (local changes put back)%s" % (rel, (
+                "; the update changed it too - its version: git show HEAD:%s" % rel) if rel in rec.get("_files", []) else ""))
         changes = [(p, role_of(p), "changed") for p in rec.get("_files", [])]
         failed = []
         try:

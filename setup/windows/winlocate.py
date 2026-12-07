@@ -1,4 +1,4 @@
-"""winlocate.py - find the RSI Launcher, Star Citizen LIVE and SimHub on Windows, and remember
+"""winlocate.py - find the RSI Launcher, a Star Citizen game build and SimHub on Windows, and remember
 which ones the installer assigned (%APPDATA%\\sc-motion\\config.json). Read-only except save().
 
 Where it looks, for each:
@@ -14,6 +14,12 @@ Test override (stand-ins on Linux): SC_CERT_DRIVE_C (the C: root) and SCM_EXTRA_
 import json, os
 
 IS_WIN = os.name == "nt"
+# Star Citizen game channels (folders next to each other under ...\StarCitizen). The game build is
+# only used for checks (the motion connector lives in D-BOX's ProgramData folder), so any channel
+# counts: someone with only PTU must not be told to install LIVE.
+CHANNELS = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
+_SC_BASES = [("Program Files", "Roberts Space Industries", "StarCitizen"), ("Roberts Space Industries", "StarCitizen"),
+             ("Games", "Roberts Space Industries", "StarCitizen"), ("StarCitizen",)]
 H = os.path.expanduser("~")
 APPDATA = os.environ.get("APPDATA", os.path.join(H, "AppData", "Roaming"))
 CONFIG = os.environ.get("SC_SCM_CONFIG", os.path.join(APPDATA, "sc-motion", "config.json"))
@@ -24,11 +30,8 @@ KINDS = {
                      "rel": [("Program Files", "Roberts Space Industries", "RSI Launcher", "RSI Launcher.exe"),
                              ("Roberts Space Industries", "RSI Launcher", "RSI Launcher.exe")],
                      "valid": lambda p: os.path.isfile(p), "regfile": "RSI Launcher.exe"},
-    "live_dir": {"env": "SC_LIVE_DIR", "title": "Star Citizen LIVE",
-                 "rel": [("Program Files", "Roberts Space Industries", "StarCitizen", "LIVE"),
-                         ("Roberts Space Industries", "StarCitizen", "LIVE"),
-                         ("Games", "Roberts Space Industries", "StarCitizen", "LIVE"),
-                         ("StarCitizen", "LIVE")],
+    "live_dir": {"env": "SC_LIVE_DIR", "title": "Star Citizen game build",
+                 "rel": [b + (ch,) for ch in CHANNELS for b in _SC_BASES],
                  "valid": lambda p: os.path.isfile(os.path.join(p, "Bin64", "StarCitizen.exe"))},
     "simhub_dir": {"env": "SC_SIMHUB_DIR", "title": "SimHub", "reg": "simhub",
                    "rel": [("Program Files (x86)", "SimHub"), ("Program Files", "SimHub"), ("SimHub",)],
@@ -137,6 +140,16 @@ def candidates(kind):
     return found
 
 
+def channel_of(path):
+    """'LIVE', 'PTU', ... from a game build folder (its last part), or the folder name."""
+    return os.path.basename(os.path.normpath(path or "")).upper()
+
+
+def channel_rank(path):
+    ch = channel_of(path)
+    return CHANNELS.index(ch) if ch in CHANNELS else len(CHANNELS)
+
+
 def choose(kind, option=None, menu=False, force_menu=False):
     """(path or None, how, candidates, problem). Explicit choice wins (option, env, saved);
     one candidate is used; several -> a menu when menu=True and a terminal is there, else a
@@ -149,11 +162,18 @@ def choose(kind, option=None, menu=False, force_menu=False):
     for value, how in explicit:
         if value:
             if not k["valid"](value):
+                if kind == "live_dir":      # e.g. the saved build was uninstalled: just look again
+                    continue
                 return None, how, cands, "%s (%s) is not a valid %s location" % (value, how, k["title"])
             chosen = (os.path.normpath(value), how)
             break
     if chosen and not force_menu:
         return chosen[0], chosen[1], cands, None
+    if kind == "live_dir" and not chosen and cands:
+        # information only: never a menu; LIVE first, else the first channel found
+        best = sorted(cands, key=lambda x: channel_rank(x["path"]))[0]
+        others = [channel_of(x["path"]) for x in cands if x is not best]
+        return best["path"], "found%s" % ("; also " + ", ".join(others) if others else ""), cands, None
     if not chosen and len(cands) == 1 and not force_menu:
         return cands[0]["path"], "only one found (%s)" % ", ".join(cands[0]["sources"]), cands, None
     if not cands:

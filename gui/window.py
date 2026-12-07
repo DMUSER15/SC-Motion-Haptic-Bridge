@@ -243,7 +243,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- start-up order
     def startup(self):
-        self.control.say("control window started (%s)" % ("developer mode" if self.ctx.dev else "normal mode"))
+        self.control.say("Motion Bridge Control started (%s)" % ("developer mode" if self.ctx.dev else "normal mode"))
         if self.control.settings.get("check_updates", True) and os.environ.get("SC_UPDATE_CHECK") != "0":
             self.check_updates(prompt=True, then_start=True)
         else:
@@ -382,11 +382,88 @@ class MainWindow(QtWidgets.QMainWindow):
         if d.exec() != QtWidgets.QDialog.Accepted:
             self.control.say("MFD not installed (cancelled)")
             return
-        self.control.run_task("mfd-install", self.control.mfd_install)
+        if self.control.run_task("mfd-install", self.control.mfd_install):
+            self.pending = ("mfd-install", False, False)
+
+    def remove_mfd(self, name):
+        """The MFD card's Remove button (MFD2 or the old MFD 0.4): asks, then removes it in the background."""
+        title = "MFD2" if name == "mfd2" else "the MFD add-on"
+        extra = ""
+        if name == "mfd2" and self.control.mfd_info().get("installed"):
+            extra = ("\n\nThe old MFD 0.4 is still installed: it starts with motion again once MFD2 is gone "
+                     "(remove it too from its card if you do not want it).")
+        ok = QtWidgets.QMessageBox.question(
+            self, "Remove %s" % title,
+            "Remove %s from this PC?\n\nIt is stopped, its own remove step runs (it takes away its Start menu "
+            "entries) and its program files are deleted. Its settings folder is kept, so a later Install MFD "
+            "brings your layouts back. Motion, SimHub and the bridge are not touched.%s" % (title, extra))
+        if ok != QtWidgets.QMessageBox.Yes:
+            self.control.say("%s not removed (cancelled)" % title)
+            return
+        if self.control.run_task("mfd-remove", self.control.remove_mfd, name):
+            self.pending = ("mfd-remove", False, False)
+
+    def mfd_installed_dialog(self, note):
+        """After Install MFD: Installed, the tip to press Restart motion, and the tutorial."""
+        d = QtWidgets.QDialog(self)
+        d.setWindowTitle("%s installed" % note["name"])
+        lay = QtWidgets.QVBoxLayout(d)
+        head = QtWidgets.QLabel("✔ Installed: %s %s" % (note["name"], note["version"]))
+        f = head.font()
+        f.setBold(True)
+        f.setPointSizeF(f.pointSizeF() * 1.2)
+        head.setFont(f)
+        head.setTextFormat(QtCore.Qt.PlainText)
+        lay.addWidget(head)
+        if note.get("motion_running"):
+            tip = ("Tip: press Restart motion on the Motion bridge card to enable the MFD display. "
+                   "The bridge sends the MFD its copy of the telemetry from the next start.")
+        else:
+            tip = ("Tip: press Start motion on the Motion bridge card to enable the MFD display. "
+                   "The MFD starts with motion from now on. (If motion is already running, press Restart motion.)")
+        t = QtWidgets.QLabel(tip)
+        t.setTextFormat(QtCore.Qt.PlainText)
+        t.setWordWrap(True)
+        lay.addWidget(t)
+        if note.get("tutorial_url"):
+            lay.addWidget(ui_base.link_label(note["tutorial_url"], "Open the configurator tutorial (GitHub)"))
+        bb = QtWidgets.QDialogButtonBox()
+        if note.get("tutorial_file"):
+            b = bb.addButton("Tutorial on this PC…", QtWidgets.QDialogButtonBox.HelpRole)
+            b.setToolTip(note["tutorial_file"])
+
+            def show_local():
+                try:
+                    with open(note["tutorial_file"], encoding="utf-8") as fh:
+                        text = fh.read()
+                except OSError as e:
+                    text = "Could not read %s: %s" % (note["tutorial_file"], e)
+                ui_base.show_text(d, "%s configurator tutorial" % note["name"], text, mono=False)
+            b.clicked.connect(show_local)
+        bb.addButton(QtWidgets.QDialogButtonBox.Ok)
+        bb.accepted.connect(d.accept)
+        lay.addWidget(bb)
+        d.setMinimumWidth(480)
+        d.exec()
 
     def _pending_done(self):
         kind, prompt, then_start = self.pending
         self.pending = None
+        if kind == "mfd-install":
+            note = self.control.snapshot().get("mfd_installed")
+            if note:
+                self.control._set(mfd_installed=None)
+                self.mfd_installed_dialog(note)
+            return
+        if kind == "mfd-remove":
+            note = self.control.snapshot().get("mfd_removed")
+            if note:
+                self.control._set(mfd_removed=None)
+                QtWidgets.QMessageBox.information(
+                    self, "%s removed" % note["name"],
+                    "✔ %s is removed. Its settings folder is kept.\n\nThe MFD card now offers Install MFD again "
+                    "if you want it back." % note["name"])
+            return
         if kind == "start":
             self.auto_launch()
             return
@@ -408,6 +485,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for card in self.cards:
             card.on_close()
         self.control.shutdown(stop_pipeline=True)
+        self.control.release()                      # the new copy claims the pipeline (CW-1)
+        os.environ["SC_CONTROL_RESTARTED"] = "1"    # ... and waits for it if this copy has not exited yet
         EL = getattr(self.control.sc, "EL", None)
         if EL is not None and EL.current() is not None:
             EL.finish(0)
@@ -445,8 +524,13 @@ class MainWindow(QtWidgets.QMainWindow):
     def closeEvent(self, ev):
         snap = self.control.snapshot()
         if snap["game"]["game"] and not self.force_close:
-            if QtWidgets.QMessageBox.question(self, "Close", "Star Citizen is running. Closing this window stops the "
-                                              "motion bridge (motion and shaker effects end). Close anyway?") != QtWidgets.QMessageBox.Yes:
+            text = ("Star Citizen is running. Closing this window stops the bridge AND the capture server. The game does "
+                    "not reconnect to a new capture server: motion and shaker effects stay off for the rest of this game "
+                    "session, also after you open the window again (seen 23 Nov). Close the game first if you can.\n\n"
+                    "Close the window anyway?") if snap["pipeline"] in ("running", "needs_decision") else (
+                    "Star Citizen is running. Close this window anyway?")
+            if QtWidgets.QMessageBox.question(self, "Close", text, QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                                              QtWidgets.QMessageBox.No) != QtWidgets.QMessageBox.Yes:
                 ev.ignore()
                 return
         # Asked before anything is stopped, so Cancel leaves the window and the pipeline as they are.

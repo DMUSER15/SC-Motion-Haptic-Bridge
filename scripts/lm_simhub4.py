@@ -46,7 +46,31 @@ Extra fields (seat-gated: outside the pilot seat they read 0, except the ground 
                                 SC_UnknownVehicle / "Unknown Vehicle" + a log line. Each new
                                 ship id is added to vehicles_seen.json (LM_VEHICLES_FILE);
                                 4.3.2 also its size (ev3 id43) and kind (ship / gravlev
-                                ev3 id44 = 1 / ground ev18) from the first frame after ev1
+                                ev3 id44 = 1 / ground ev18) from the first frame after ev1.
+                                4.3.3: seated without an ev1 ship name (spawned in the seat,
+                                e.g. Arena Commander, or the bridge started after you sat
+                                down): the ship id comes from the game's local telemetry
+                                (LT, gRPC 127.0.0.1:2942, vehicle.state.class_name) when it
+                                is readable; read in its own thread with sclt.py (next to
+                                this file), never in the motion path; LM_LT=0 turns it off
+                                4.3.4: one log line when the LT stream opens, one when an
+                                open stream is lost, one for the first failed connect
+                                (game not running yet); retries are not logged
+  YawDegrees (4.4.0, Float32)   synthetic heading for SimHub's Yaw effects (YawVR "Yaw
+                                (Continuous)", Traction-loss-group Yaw). The game sends no
+                                heading, so this is the running sum of the yaw rate the bridge
+                                sends in YawRateDegreesPerSecond (after seat gate, glitch hold
+                                and stale ramp) x the loop time step (capped at 0.05 s). It
+                                starts at 0 when the bridge starts and is NEVER reset, zeroed
+                                or recentred afterwards (seat changes, landing, no data, game
+                                restart: it just holds while the rate is 0). Centring and
+                                washout are left to SimHub's own Yaw effect settings: a bridge
+                                reset would be a fast yaw move on the rig. Wrapped like a
+                                compass (LM_YAW_WRAP 180: -180..180, default; 360: 0..360;
+                                4.4.1: 0 = never wrapped, a fallback if SimHub turned the long
+                                way round at the wrap).
+                                LM_YAW_SIGN -1 reverses it (if SimHub turns the wrong way).
+                                Only filled when the .simdef declares it.
 These values are produced by sc_fx.py's engine (the same rules the SC Haptics plugin
 runs), with the settings in HAPTIC_FX below.
 NOTE: v3's glitch hold keeps |a| > 300 m/s2 frames out of the motion axes, so collision
@@ -76,7 +100,7 @@ Which .simdef: LM_SIMDEF if set; else the file SimHub registered (AppData/Local/
 ExternalSims/Registrations/<id>.simlink in the SimHub prefix LM_SIMHUB_PFX, default
 ~/linux-simracing-utils/pfx); else PluginsData/Common/ExternalSims/Star Citizen.simdef.
 Env: LM_SIMDEF, LM_SIMHUB_PFX, LM_RPM_IDLE, LM_RPM_MAX, LM_SUSP_FULL, LM_GROUND_V,
-LM_GROUND_A, LM_HOVER_A, LM_STRICT_FIELDS, LM_VEHICLES_FILE;
+LM_GROUND_A, LM_HOVER_A, LM_STRICT_FIELDS, LM_VEHICLES_FILE, LM_YAW_WRAP, LM_YAW_SIGN;
 all lm_simhub3 env variables.
 """
 import json, math, os, random, socket, struct, sys, threading, time
@@ -86,7 +110,7 @@ sys.path.insert(0, HERE)
 import lm_simhub3 as v3  # noqa: E402  (unchanged module)
 import sc_fx  # noqa: E402
 
-VERSION = "4.3.2"
+VERSION = "4.4.1"
 HEADER = "<IIHHQBQBBQBBBBdI"
 SIMHUB_PFX = os.environ.get("LM_SIMHUB_PFX", os.path.expanduser("~/linux-simracing-utils/pfx"))
 DEFAULT_SIMDEF = os.path.join(SIMHUB_PFX, "drive_c", "Program Files (x86)", "SimHub", "PluginsData", "Common",
@@ -161,6 +185,8 @@ TYPES.update({"TyreContactSurface%s" % c: "H" for c in CORNERS})
 # name the game sends on entering a vehicle (e.g. RSI_Zeus_CL); held until ev2 (left vehicle),
 # also while not seated and while no data, so SimHub's per-vehicle profile does not flip.
 TYPES.update({"VehicleId": "128s", "VehicleName": "256s"})
+# 4.4.0: synthetic heading (running sum of the sent yaw rate; see Heading)
+TYPES.update({"YawDegrees": "f"})
 
 # 4.3.0: other SimHub standard fields whose packet type is known (SimHub 9.13.5 editor list,
 # screenshots 2026-11-19). Declared in the .simdef, they are sent as 0 / empty text with a
@@ -168,7 +194,7 @@ TYPES.update({"VehicleId": "128s", "VehicleName": "256s"})
 # motion pipeline. LM_STRICT_FIELDS=1 makes them a hard stop again (the 4.2 behaviour).
 # A field in neither table stops the bridge: its size is unknown, the packet would be wrong.
 UNFILLED = {
-    "YawDegrees": "f", "PitchDegrees": "f", "RollDegrees": "f",
+    "PitchDegrees": "f", "RollDegrees": "f",
     "VehiclePositionNorth": "d", "VehiclePositionEast": "d", "VehiclePositionUp": "d",
     "EnvironmentName": "256s", "EnvironmentId": "128s",
     "PitLimiterSpeedMs": "f", "EngineShiftRpm": "f", "EngineTorqueNm": "f",
@@ -231,6 +257,64 @@ def text_bytes(s, size):
 ON_FOOT_ID = "SC_OnFoot"                 # not seated (also before any data, and while stale)
 UNKNOWN_ID = "SC_UnknownVehicle"         # seated, but no ev1 ship name since the last ev2
 UNKNOWN_AFTER = 1.0                      # s seated without a name before UNKNOWN_ID (seat flicker)
+# 4.3.3: () -> the ship id the game's local telemetry names now, or "" (set by start_lt_vehicle)
+LT_VEHICLE = None
+
+
+class LtStatusLog:
+    """4.3.4: on_status for the bridge's LT reader -> a few bridge log lines, not one per retry.
+    Logged: the stream opening, an open stream being lost (game closed or stalled), and the first
+    failed connect while it was never open (game not started yet, or LT switched off)."""
+
+    def __init__(self, out=None):
+        self.out = out or (lambda text: print(text, flush=True))
+        self.open = False
+        self.told_waiting = False
+
+    def __call__(self, status):
+        if status == "open":
+            if not self.open:
+                self.open = True
+                self.told_waiting = False
+                self.out("bridge: game local telemetry (LT) stream open")
+        elif status == "connecting":
+            return
+        elif self.open:
+            self.open = False
+            self.told_waiting = True
+            self.out("bridge: game LT stream lost (%s); reopening quietly" % status[:120])
+        elif not self.told_waiting:
+            self.told_waiting = True
+            self.out("bridge: game LT not reachable yet (%s); retrying quietly (game not running, or LT off:"
+                     " scripts/sc_lt_setup.py status)" % status[:120])
+
+
+def start_lt_vehicle(port=None):
+    """4.3.3: read the game's local telemetry (LT) in a daemon thread and set LT_VEHICLE. Optional:
+    LM_LT=0, no sclt.py next to this file, or no python grpcio / protobuf -> off, with one line why.
+    The reader only keeps vehicle.state.class_name of the newest frame (empty after 3 s without one)."""
+    global LT_VEHICLE
+    if os.environ.get("LM_LT") == "0":
+        return "game LT ship names off (LM_LT=0)"
+    here = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+    if here not in sys.path:
+        sys.path.append(here)
+    try:
+        import sclt
+        sclt.load()
+        __import__("grpc")
+    except Exception as ex:  # noqa: BLE001  the motion path never depends on it
+        return "game LT ship names not available (%s)" % str(ex)[:120]
+    latest = sclt.Latest()
+
+    def on_frame(msg, _raw, _t):
+        name = msg.vehicle.state.class_name if msg.HasField("vehicle") else ""
+        latest.update({"class": name})
+
+    port = port or sclt.PORT
+    sclt.Client(on_frame, on_status=LtStatusLog(), port=port, name="bridge-lt").start()
+    LT_VEHICLE = lambda: latest.get("class") or ""  # noqa: E731
+    return "game LT ship names on (127.0.0.1:%d): used when seated without an enter-vehicle post" % port
 PLACEHOLDER_NAMES = {ON_FOOT_ID: "On Foot", UNKNOWN_ID: "Unknown Vehicle"}
 
 
@@ -494,6 +578,7 @@ class Haptics:
         self._unk_logged = None
         self.info_pending = None   # 4.3.2: ship id waiting for its first vehicle frame
         self.info_new = None       # (id, {"size", "kind"}) for the bridge to store
+        self.lt_new = None         # 4.3.3: ship id just taken from LT (for the log and vehicles file)
 
     def on_event(self, e, d, t):
         if e == 1:
@@ -594,6 +679,15 @@ class Haptics:
     def vehicle_id(self, now, seated):
         """ship id; else ON_FOOT_ID, or UNKNOWN_ID after UNKNOWN_AFTER s seated without a name.
         unknown_new is set once per unknown episode (the bridge logs it and clears it)."""
+        if not self.vehicle and seated and LT_VEHICLE is not None:
+            try:
+                name = (LT_VEHICLE() or "").strip()
+            except Exception:  # noqa: BLE001
+                name = ""
+            if name:
+                self.vehicle = name           # as if ev1 had named it: kept until ev2
+                self.info_pending = name      # size / kind from the next vehicle frame
+                self.lt_new = name
         if self.vehicle or not seated:
             self.unk_t = None
             return self.vehicle or ON_FOOT_ID
@@ -605,6 +699,44 @@ class Haptics:
             self._unk_logged = self.unk_t
             self.unknown_new = True
         return UNKNOWN_ID
+
+
+YAW_DT_MAX = 0.05     # s: a stalled loop never adds a big step at once
+
+
+def yaw_env():
+    """-> (wrap, sign) from LM_YAW_WRAP (180 | 360 | 0 = no wrap) and LM_YAW_SIGN (1 | -1); bad values exit."""
+    w = os.environ.get("LM_YAW_WRAP", "180").strip() or "180"
+    s = os.environ.get("LM_YAW_SIGN", "1").strip() or "1"
+    if w not in ("180", "360", "0"):
+        sys.exit("LM_YAW_WRAP must be 180 (-180..180), 360 (0..360) or 0 (no wrap), not %r" % w)
+    if s not in ("1", "-1", "+1"):
+        sys.exit("LM_YAW_SIGN must be 1 or -1, not %r" % s)
+    return int(w), (-1.0 if s == "-1" else 1.0)
+
+
+class Heading:
+    """4.4.0 YawDegrees: running sum of the yaw rate the bridge sends (deg/s) x time step.
+    Starts at 0 once; there is deliberately NO reset / zero / recentre method: SimHub's Yaw
+    effect does all centring and washout. Only the compass wrap changes the number by 360."""
+
+    def __init__(self, wrap=180, sign=1.0):
+        self.wrap = wrap
+        self.sign = sign
+        self.raw = 0.0           # unwrapped sum (deg), for reports and tests
+
+    def step(self, rate_dps, dt):
+        """add rate x dt (dt clamped to 0..YAW_DT_MAX); -> wrapped value"""
+        if isinstance(rate_dps, (int, float)) and math.isfinite(rate_dps) and isinstance(dt, (int, float)):
+            self.raw += self.sign * float(rate_dps) * min(max(float(dt), 0.0), YAW_DT_MAX)
+        return self.value()
+
+    def value(self):
+        if self.wrap == 0:
+            return self.raw
+        if self.wrap == 360:
+            return self.raw % 360.0
+        return (self.raw + 180.0) % 360.0 - 180.0
 
 
 def pack(sd, hdr, motion, extra):
@@ -652,6 +784,7 @@ TEST_VALUES = {"SpeedKmh": 123.4, "GroundSpeedKmh": 123.4, "EngineStarted": 1, "
 TEST_VALUES.update({"SuspensionVelocity%sMps" % c: 0.11 * (i + 1) for i, c in enumerate(CORNERS)})
 TEST_VALUES.update({"TyreContactSurface%s" % c: 1 for c in CORNERS})
 TEST_VALUES.update({"VehicleId": "TEST_Ship_Id", "VehicleName": "TEST Ship Id"})
+TEST_VALUES.update({"YawDegrees": 0.0})   # 4.4.0: a heading other than 0 would turn a yaw rig
 
 
 def testpattern(sd, seconds=20.0):
@@ -700,6 +833,7 @@ def sim(sd, path):
     # fields are always 0
     extra = [f for f in sd["fields"] if f not in MOTION and f in TYPES and not TYPES[f].endswith("s")]
     hp, seat, p = Haptics(), v3.Seat(), v3.Path()
+    hdg = Heading(*yaw_env())
     vehicles, was_vehicle = [], None
     dt = 1.0 / v3.RATE
     order, mx = [], {}
@@ -715,8 +849,9 @@ def sim(sd, path):
             continue
         if e != 3:
             continue
-        seat.apply(p.active(d), t, dt)          # advances the seat fade exactly like v3
+        fm = seat.apply(p.active(d), t, dt)     # advances the seat fade exactly like v3
         vals = hp.values(t, seat.seated(t), seat.g)
+        vals["YawDegrees"] = hdg.step(fm[0], dt)
         if sg not in mx:
             order.append(sg)
             mx[sg] = {f: 0.0 for f in extra}
@@ -748,6 +883,8 @@ def sim(sd, path):
     note = unfilled_note(sd)
     if note:
         print(note)
+    print("YawDegrees (4.4.0, seat-gated rate x frame dt, never reset): %.1f deg turned in total (unwrapped), "
+          "last value %.1f%s" % (hdg.raw, hdg.value(), "" if "YawDegrees" in sd["fields"] else " [YawDegrees not in this simdef]"))
     print("VehicleId changes (t s, segment, id)%s: %d" % ("" if "VehicleId" in sd["fields"] else " [VehicleId not in this simdef]", len(vehicles)))
     for t, sg, vid in vehicles[:60]:
         print("  %8.2f  %-16s %s" % (t, sg[:16], vid or "(empty)"))
@@ -875,6 +1012,8 @@ def run(sd, show):
 
     threading.Thread(target=rx_loop, daemon=True).start()
     path = v3.Path()
+    hdg = Heading(*yaw_env())
+    has_hdg = "YawDegrees" in sd["fields"]
     tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     emitter = random.getrandbits(64) or 1
     session = random.getrandbits(64) or 1
@@ -889,6 +1028,10 @@ def run(sd, show):
           % (sd["path"], sd["how"], sd["tele_sig"], len(sd["fields"]), len(sd["fields"]) - 9), flush=True)
     if unfilled_note(sd):
         print("bridge v4: " + unfilled_note(sd), flush=True)
+    if has_hdg:
+        print("bridge v4: YawDegrees = running sum of the sent yaw rate, starts at 0, never reset (wrap %d, sign %+d); "
+              "centring/washout = SimHub's Yaw effect settings" % (hdg.wrap, int(hdg.sign)), flush=True)
+    print("bridge v4: " + start_lt_vehicle(), flush=True)
     while True:
         now = time.time()
         with lock:
@@ -907,8 +1050,19 @@ def run(sd, show):
             # stale: everything 0 except the ground state, which is held (no false touchdown
             # when the data comes back)
             ex = hp.values(now, seated, g) if active else hp.values(now, False, 0.0)
+            # 4.4.0: f[0] is exactly the yaw rate this packet carries (seat gate, glitch hold and
+            # stale ramp applied), so the heading never moves without the rate SimHub sees
+            ex["YawDegrees"] = hdg.step(f[0], now - last)
             unk = hp.unknown_new
             hp.unknown_new = False
+            lt_new, hp.lt_new = hp.lt_new, None
+        if lt_new:
+            print("bridge: ship %s from the game's local telemetry (seated without an enter-vehicle post)" % lt_new, flush=True)
+
+            def _note(vid=lt_new, t=now):   # file write off the 100 Hz loop; never raises
+                for n in record_vehicles([(vid, t)]):
+                    print("bridge: new vehicle %s (%s) added to %s" % (n, vehicle_name(n), vehicles_file()), flush=True)
+            threading.Thread(target=_note, daemon=True).start()
         if unk:
             print("bridge: UNKNOWN VEHICLE: seated %.0f s without a ship name (no enter-vehicle post since the last "
                   "leave); VehicleId %s until one arrives" % (UNKNOWN_AFTER, UNKNOWN_ID), flush=True)
@@ -918,9 +1072,9 @@ def run(sd, show):
         tx.sendto(pack(sd, header(sd, emitter, counter, session, 1 if active else 0, stime, disc), f, ex), v3.OUT)
         if show and now - last_print > 1.0:
             last_print = now
-            print("active=%d seat=%d g=%.2f yaw=%.2f pitch=%.2f roll=%.2f surge=%.2f sway=%.2f heave=%.2f rpm=%.0f gnd=%d susp=%.2f vehicle=%s"
+            print("active=%d seat=%d g=%.2f yaw=%.2f pitch=%.2f roll=%.2f surge=%.2f sway=%.2f heave=%.2f rpm=%.0f gnd=%d susp=%.2f hdg=%.1f vehicle=%s"
                   % ((int(active), int(seated), g) + tuple(f[:6]) + (ex["EngineRpm"], ex["FlightIsOnGround"], ex["SuspensionVelocityFrontLeftMps"],
-                                                                     ex["VehicleId"] or "-")), flush=True)
+                                                                     ex["YawDegrees"], ex["VehicleId"] or "-")), flush=True)
         nxt += 1.0 / v3.RATE
         time.sleep(max(0.0, nxt - time.time()))
 

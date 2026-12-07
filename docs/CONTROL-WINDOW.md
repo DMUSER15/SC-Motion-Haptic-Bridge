@@ -1,4 +1,6 @@
-# Control window (`gui/`)
+# Motion Bridge Control (`gui/`)
+
+Called "control window" before 0.3.0; the file name stays CONTROL-WINDOW.md so old links keep working.
 
 A window that does what the terminal launcher (`scripts/sc_start.py`) does, with buttons instead
 of prompts, and shows the state of every part. The terminal launcher stays as it is; both use the
@@ -15,7 +17,7 @@ opens, start SimHub after the bridge self-test. Nothing is spoken: every message
 
 ## Windows
 
-Start menu: **Star Citizen Motion - Control window** (installer step 13, or created by the terminal
+Start menu: **Motion Bridge Control** (installer step 13, or created by the terminal
 launcher after an update brings `gui\`). By hand: `py -3 <repository folder>\gui\sc_control.py`,
 or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 
@@ -43,13 +45,38 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 | RSI Launcher / Star Citizen | launcher / game running; what is still missing before a launch | Start RSI Launcher; Restart RSI Launcher… (when one is already open, perhaps without a window) |
 | Wine clean-up | the last clean-up; the option to clean up when the window closes | Clean up Wine… (lists what is left in the game prefix — RSI Launcher, Gamescope, Wine helpers — and in SimHub's prefix; untick what stays; SimHub only after the rig check) |
 | MFD add-on | installed: running / stopped; which surfaces start (tick boxes). Not installed: shown when it can be installed (catalog entry or a clone at `mfd_source`) | Restart MFD (surfaces restart in place, or the MFD starts again if it stopped; motion, SimHub and the bridge are not touched), MFD configurator, **Install MFD** / **UPDATE MFD** (below) |
-| Logs | the newest log; a mark when a new error log was saved | Open latest log (your text editor); Log viewer |
+| Logs | the newest log; a mark when a new error log was saved | Open latest log (your text editor); Log viewer; **Collect logs** (below) |
+
+### Collect logs (for a bug report)
+**Collect logs** on the Logs card copies every log into a collection folder (Linux: the bridge folder's
+`logs/`, e.g. `~/SC-Motion-Haptic-Bridge/logs/`; Windows: `%LOCALAPPDATA%\sc-motion\collected-logs`, outside the program
+folder so the zips survive an uninstall), as
+`sc-motion-logs_<date>_<time>/` and a `.zip` of it next to it, then opens the folder: attach the zip.
+It holds the launch logs (bridge, capture server, add-ons, SimHub on Linux; rotated copies), the error
+logs (newest 20), the newest 5 verifier reports, SimHub's `SimHub.txt`, the game's
+`LiveMotionConnector.log` and `Game.log` for each game channel (LIVE, PTU, ...), `sc-launch.log`
+(Linux), the window's messages (`window.txt`) and `summary.txt` (version, what every card showed, the
+start-up steps, where each file came from). Logs over 10 MB are copied from their end; certificates and
+keys are never collected. Motion is not touched, and it works while another action runs. The newest 10
+collections are kept. `logs/` is ignored by git and by updates. The files can contain your user name
+(paths), your Star Citizen handle (`Game.log`) and your PC's name: look before you post them publicly.
+
+## One window at a time
+The control window and the terminal launcher (`sc_start.py`, `sc_start_win.py`) run the motion
+pipeline one at a time: whichever starts first holds `lm_capture/launch/pipeline.lock` until it exits.
+Opening the window a second time does not open a second one: it says which window is open and asks
+that one to come to the front (on Wayland it may only flash in the taskbar). The terminal launcher
+refuses while the window runs, and the window refuses while a terminal launcher runs; neither stops
+the other's bridge or capture server. If something else does stop them (`sc_start.py stop`, an older
+version), the window says "stopped by another program" with its name and pid instead of reporting a
+crash.
 
 ## Order and safety (same as the terminal launcher)
 
 1. Update check (asks first; a change to platform movement values needs YES typed, and the
    launcher is then not started by itself: the warning is shown again before you start it).
-2. Blockers (recorders, replay tools, old bridges) stop the start; the certificate check (a FAIL
+2. Blockers (recorders, replay tools, old bridges) stop the start; with Star Citizen running and a
+   capture server up, the capture server guard asks first (below); the certificate check (a FAIL
    waits for Repair or Continue anyway, nothing is started before that); leftovers stopped.
 3. Capture server, TLS self-test, bridge.
 4. Bridge self-test with zero motion, **only while SimHub is not running** (nothing reaches the rig).
@@ -61,7 +88,11 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
    notes. A launcher left open (also one without a window) is restarted: sc-launch.sh closes
    the old one first.
 7. After the game the launcher stays open; close it yourself.
-8. Closing the window stops the bridge, the capture server and the add-ons; SimHub stays.
+8. Closing the window stops the bridge, the capture server and the add-ons; SimHub stays. While Star
+   Citizen runs it asks first (default No): the game does not reconnect to a new capture server, so motion
+   stays off for the rest of that game session. Close the game first. A start or restart that fails
+   while Star Citizen runs stops only the bridge and the add-ons: the capture server stays up for the
+   game (use Restart motion → Keep capture server once the problem is fixed).
 9. Nothing closes Wine by itself. Wine clean-up happens on the button, or when the window closes if
    that option is on (off by default; settings menu or the card). The game prefix is never cleaned
    while Star Citizen runs; SimHub is closed only after you confirm: the rig checklist (motion
@@ -71,12 +102,41 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
    `wineserver -k`, then whatever is left is ended. Shells with that WINEPREFIX are kept. Same code
    as `python3 ~/sc_start.py cleanup [game|simhub|all]`.
 
+**Capture server guard (2026-11-23).** The game's motion connector does not reconnect to a new
+capture server: restarting the capture server while Star Citizen runs means no motion and no shaker
+effects for the rest of that game session (seen on 21 Nov). So when the game runs and a capture server
+is already up, **Start motion** / **Restart motion** stop nothing and ask (bridge card):
+**Keep capture server** (recommended: only the bridge and the add-ons start again; the game stays
+connected; the TLS self-test is skipped because that server already serves the game) or
+**Restart everything…** (asks again; then restart the game too). **Stop motion** while the game runs says
+the same before it stops. With the game closed nothing changed. The terminal launcher asks the same in
+step 2 (`[k]eep / [r]estart / [q]uit`; without a terminal: keep; `SC_START_CAPTURE_WITH_GAME=keep|restart|quit`).
+
+**Local telemetry (Linux, game card).** The game's own telemetry stream (gRPC `127.0.0.1:2942`), read by
+the MFD (0.5.0+) and the LT recorder. The card shows its state: the 4.10.3 switch (`export
+GRPC_CLIENT_SERVER_ENABLED=true` as line 2 of LUG-Helper's `sc-launch.sh`), the 5.0 switch
+(`server.game.telemetry.enabled=1` in `user.cfg` of each game channel folder) and, while the game runs,
+whether port 2942 is open and what Game.log says. The **Local telemetry** tick box (setting
+`local_telemetry`: `ask` (default, nothing changed), `on`, `off`): on writes both switches now and checks /
+puts them back before every RSI Launcher start (a LUG-Helper update rewrites `sc-launch.sh`); off removes
+our lines. Every edit makes a dated backup first (`sc-launch.sh.bak.YYYYmmdd-HHMM`,
+`user.cfg.bak.…`) and `sc-launch.sh` is checked with `bash -n` (the original goes back on a failure).
+Changes apply at the next game start. Same code as `python3 ~/SC-Motion-Haptic-Bridge/scripts/sc_lt_setup.py
+status|on|off|check`; the terminal launcher prints the same checks before it starts the launcher.
+
 Problems go to the error log (`scm_errlog`, program `sc-control`): a child's traceback, a child
 that stops, a failed step, a crash of the window.
 
 **Repair** stops the bridge, runs `sc_lmcert.py repair` (your saved connector / certificate copies
 back, backups of the current ones first), checks again, and starts the bridge again if it was
 running. The game must be closed.
+
+**Get connector from D-BOX…** (0.3.1, shown only when the connector check says FAIL and no working copy
+fixed it): downloads D-BOX's own Motion Core 11.6.0 (504 MB, d-box.com), checks it is exactly the file the
+bridge was tested with, takes its connector 1.0.0.20036 out with 7-Zip and puts it in place (backup first);
+nothing of D-BOX's is installed. Without 7-Zip it asks to install it (Windows: winget) or shows the command
+(Linux: `sudo pacman -S --needed 7zip`). On Windows writing the connector folder may need the window to run
+as administrator (the log says so).
 
 **Updates**: the motion bridge from its public releases (release folder or public git clone,
 the same files, checks and backups as the launcher) or, for any other git checkout, from its own
@@ -102,6 +162,14 @@ not reconnect to it). While Star Citizen runs that bridge restart would pause mo
 so it waits: the card shows **Connect MFD** (bold) in place of Restart MFD until you press it, or until the
 next Start.
 
+**Remove MFD2… / Remove MFD…** (MFD card, shown while an MFD is installed): uninstalls the MFD add-on
+after you confirm. The MFD is stopped, its own remove step runs (it takes away its Start menu entries), its
+program files are deleted; its settings folder is kept, so a later **Install MFD** brings your layouts back.
+Motion, SimHub and the bridge are not touched. It is refused while an MFD runs that this window did not start
+(close it first). Removing MFD2 while the old MFD 0.4 is still installed brings MFD 0.4 back at the next
+motion start (remove it too from its card if you do not want it). Same as
+`sc_motion_install.py addon remove mfd2` (Windows: `py -3 setup\common\scm_addons.py remove mfd2`).
+
 The install dialog and the update dialog link to the repository and the release page (click to open them
 in the browser). **What's new…** (install) and **Show changes…** (update, for every app) show the new
 CHANGELOG sections in full. A failed install or update, a refused one, and an update check that could not
@@ -110,7 +178,7 @@ hooks' output as the details.
 
 **Taskbar icon (Linux):** a Wayland desktop takes a window's icon from the menu entry named like the
 window (`sc-control.desktop`). The window writes `~/.local/share/applications/sc-control.desktop` (menu
-entry "Star Citizen Motion - Control window", with this copy's logo) the first time it starts when there is
+entry "Motion Bridge Control", with this copy's logo) the first time it starts when there is
 none; it never replaces one. Delete it to have it written again (for example after moving the repository).
 
 ## Adding, removing, moving cards

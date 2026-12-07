@@ -93,7 +93,7 @@ def _read_json(path, limit=4 << 20):
 
 # ---------------------------------------------------------------- catalog and state
 def catalog():
-    """[{name, title, repo, summary}] from addons/catalog.json; [] when there is none."""
+    """[{name, title, repo, summary[, tag_prefix]}] from addons/catalog.json; [] when there is none."""
     try:
         data = _read_json(CATALOG)
     except (OSError, ValueError):
@@ -101,8 +101,14 @@ def catalog():
     out = []
     for e in data.get("addons", []) if isinstance(data, dict) else []:
         if isinstance(e, dict) and NAME_RE.match(str(e.get("name", ""))) and SLUG_RE.match(str(e.get("repo", ""))):
-            out.append({"name": e["name"], "title": str(e.get("title") or e["name"])[:80], "repo": e["repo"],
-                        "summary": str(e.get("summary") or "")[:200]})
+            item = {"name": e["name"], "title": str(e.get("title") or e["name"])[:80], "repo": e["repo"],
+                    "summary": str(e.get("summary") or "")[:200]}
+            pre = e.get("tag_prefix")
+            if pre is not None:
+                if not (isinstance(pre, str) and re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,30}", pre)):
+                    continue        # a broken prefix would pick another add-on's releases: skip the entry
+                item["tag_prefix"] = pre
+            out.append(item)
     return out
 
 
@@ -254,6 +260,19 @@ def package_root(stage):
 
 
 # ---------------------------------------------------------------- download (catalog name)
+def tag_version(tag, prefix=None):
+    """Comparable version of a release tag, None when the tag is not this add-on's. With a catalog
+    tag_prefix ("mfd2-") only tags starting with it count and the rest is the version ("mfd2-v0.2.0");
+    without one, any tag that is a plain version ("v0.4.10"), so prefixed tags of another add-on in
+    the same repository never count."""
+    tag = tag if isinstance(tag, str) else ""
+    if prefix:
+        if not tag.startswith(prefix):
+            return None
+        tag = tag[len(prefix):]
+    return U.parse_version(tag)
+
+
 def download(entry, dest, say):
     """Newest GitHub release of a catalog add-on into dest. Every file is checked against the
     release's release.json before it is kept."""
@@ -269,7 +288,7 @@ def download(entry, dest, say):
     best = None
     for r in data if isinstance(data, list) else []:
         if isinstance(r, dict) and not r.get("draft"):
-            v = U.parse_version(r.get("tag_name"))
+            v = tag_version(r.get("tag_name"), entry.get("tag_prefix"))
             if v is not None and (best is None or v > best[0]):
                 best = (v, r["tag_name"])
     if best is None:
@@ -497,6 +516,73 @@ def _stage_source(source, stage, say):
     return download(entry, stage, say)
 
 
+# import name -> pip package, for an add-on's required Python modules (addon.json python_modules.required)
+PIP_NAMES = {"PIL": "Pillow", "StreamDeck": "streamdeck", "evdev": "evdev", "PySide6": "PySide6", "yaml": "PyYAML",
+             "grpc": "grpcio", "google.protobuf": "protobuf", "serial": "pyserial", "numpy": "numpy"}
+
+
+def missing_modules(names):
+    """Required import names the Python that runs add-ons (this one) cannot find."""
+    import importlib.util
+    out = []
+    for m in names or []:
+        if not isinstance(m, str) or not re.fullmatch(r"[A-Za-z_][\w.]{0,60}", m):
+            continue
+        try:
+            found = importlib.util.find_spec(m) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            out.append(m)
+    return out
+
+
+def pip_python():
+    """python.exe next to pythonw.exe (Windows windowless runs) so pip's output can be read."""
+    exe = sys.executable
+    if os.name == "nt" and os.path.basename(exe).lower() == "pythonw.exe":
+        alt = os.path.join(os.path.dirname(exe), "python.exe")
+        if os.path.isfile(alt):
+            return alt
+    return exe
+
+
+def install_required_modules(meta, args, say=print):
+    """After an add-on install: its REQUIRED Python modules that are missing. Windows: pip --user (asked, or
+    --yes). Linux: the system Python is managed by the distribution, so only the package line is printed.
+    -> True when nothing required is missing afterwards. Found in the VM 2026-12-03: MFD 0.4.10 installed
+    but every start crashed with 'No module named PIL'."""
+    mods = meta.get("python_modules") if isinstance(meta.get("python_modules"), dict) else {}
+    missing = missing_modules(mods.get("required"))
+    if not missing:
+        return True
+    pkgs = [PIP_NAMES.get(m, m) for m in missing]
+    say("  required Python module(s) missing for this add-on: %s (pip: %s)" % (", ".join(missing), " ".join(pkgs)))
+    if os.name != "nt":
+        say("  install them with your package manager (Arch/CachyOS: sudo pacman -S --needed %s), then restart "
+            "the add-on" % " ".join("python-" + p.lower() for p in pkgs))
+        return False
+    cmd = [pip_python(), "-m", "pip", "install", "--user", "--disable-pip-version-check"] + pkgs
+    if not _confirm(args, "  Install them now (%s)? [y]es / [n]o: " % " ".join(cmd[1:])):
+        say("  not installed: run %s yourself, then restart the add-on" % " ".join(cmd))
+        return False
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+        out = (r.stdout + r.stderr).strip().splitlines()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        r, out = None, [str(e)]
+    for line in out[-4:]:
+        say("    " + line)
+    import importlib
+    importlib.invalidate_caches()
+    still = missing_modules(missing)
+    if r is None or r.returncode or still:
+        say("  pip did not install everything (still missing: %s): run %s yourself" % (", ".join(still) or "?", " ".join(cmd)))
+        return False
+    say("  installed: %s" % " ".join(pkgs))
+    return True
+
+
 def cmd_install(source, args, say=print, want_name=None):
     base = addons_dir()
     os.makedirs(base, exist_ok=True)
@@ -517,7 +603,7 @@ def cmd_install(source, args, say=print, want_name=None):
             say("  telemetry tap port(s): %s" % ", ".join(map(str, meta["_taps"])))
         mods = meta.get("python_modules") if isinstance(meta.get("python_modules"), dict) else {}
         if mods.get("required") or mods.get("optional"):
-            say("  Python modules it uses: required %s; optional %s (not installed by this tool)" % (
+            say("  Python modules it uses: required %s (installed when missing, Windows); optional %s (not installed)" % (
                 ", ".join(map(str, mods.get("required") or [])) or "none", ", ".join(map(str, mods.get("optional") or [])) or "none"))
         if old:
             say("  installed now: %s -> this replaces it (kept for 'rollback')" % old if old != version else
@@ -579,7 +665,9 @@ def cmd_install(source, args, say=print, want_name=None):
             p = os.path.join(base, name, n)
             if os.path.isdir(p) and n not in keep:
                 _rmtree(p)
-        say("RESULT addon install: %s %s installed in %s%s" % (name, version, final, ("; " + result) if result else ""))
+        mods_ok = install_required_modules(meta, args, say)
+        say("RESULT addon install: %s %s installed in %s%s%s" % (name, version, final, ("; " + result) if result else "",
+                                                               "" if mods_ok else "; REQUIRED PYTHON MODULES MISSING (see above)"))
         return 0
     except Refused as e:
         say("REFUSED: %s" % e)
@@ -657,8 +745,44 @@ def cmd_remove(name, args, say=print):
         except (OSError, ValueError, Refused) as e:
             say("  (its remove step was skipped: %s)" % e)
     _rmtree(os.path.join(addons_dir(), name))
+    left_tap = _remove_own_tap(name)
+    if left_tap:
+        say("  its tap file %s was left by its remove step: removed (the bridge stops sending it a copy at the "
+            "next start)" % left_tap)
+    if os.path.isdir(os.path.join(addons_dir(), name)):
+        say("RESULT addon remove: %s NOT fully removed: some files are in use (close it, then remove again)" % name)
+        return 3
     say("RESULT addon remove: %s removed%s" % (name, "" if rc == 0 else " (its own remove step reported exit code %d)" % rc))
     return 0
+
+
+def _taps_folder():
+    """The bridge's taps folder (scripts/scm_taps.taps_dir, same rule; kept here so this file works alone)."""
+    env = os.environ.get("SC_BRIDGE_CONFIG_DIR")
+    if env:
+        return os.path.join(env, "taps.d")
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "sc-motion", "taps.d")
+
+
+def _remove_own_tap(name):
+    """After an add-on is removed: its tap file (taps.d/<name>.json, named like the add-on by the contract) if its
+    own remove step left it. Only a plain file whose "name" is this add-on. -> the path removed, or None."""
+    path = os.path.join(_taps_folder(), name + ".json")
+    try:
+        if os.path.islink(path) or not os.path.isfile(path) or os.path.getsize(path) > 65536:
+            return None
+        with open(path, encoding="utf-8-sig") as f:
+            rec = json.load(f)
+        if not isinstance(rec, dict) or rec.get("name") != name:
+            return None
+        os.remove(path)
+        return path
+    except (OSError, ValueError):
+        return None
 
 
 def main(argv):

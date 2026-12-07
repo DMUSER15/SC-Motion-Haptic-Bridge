@@ -34,6 +34,100 @@ DESC_NEEDLES = (b"dbox.proto.v1", b"IdentificationRequest", b"IdentificationResp
                 b"LiveMotionRequest", b"LiveMotionResponse")
 
 
+# ---------------------------------------------------------------- setup-program events (0.3.0)
+# The setup program (setup/wizard) runs the installers and verifiers with SCM_EVENTS=1 and reads
+# one JSON object per "@@SCM " line, next to the normal text (which is unchanged). A check or
+# action can attach what the setup program should offer to fix it (Hint) and output lines to
+# show (a compiler's errors, for example).
+EVENT_PREFIX = "@@SCM "
+
+
+def events_on():
+    return os.environ.get("SCM_EVENTS") == "1"
+
+
+def event(_ev, **kw):
+    """Print one machine-readable event line (only with SCM_EVENTS=1)."""
+    if not events_on():
+        return
+    kw["ev"] = _ev
+    try:
+        line = json.dumps(kw, ensure_ascii=True, default=str)
+    except (TypeError, ValueError):
+        line = json.dumps({"ev": _ev, "error": "unserialisable event"})
+    print(EVENT_PREFIX + line, flush=True)
+
+
+class Hint(str):
+    """A detail text that also says how the setup program can fix it (fixes: list of
+    {"action": ..., ...}) and output lines to show. Behaves exactly like the plain text."""
+    fixes = ()
+    output = ()
+
+
+def hint(text, *fixes, output=None):
+    h = Hint(text)
+    h.fixes = [f for f in fixes if f]
+    h.output = list(output or [])
+    return h
+
+
+def fixes_of(detail):
+    return list(getattr(detail, "fixes", ()) or ())
+
+
+def output_of(detail):
+    return list(getattr(detail, "output", ()) or ())
+
+
+def emit_row(group, n, name, state, detail):
+    """A dependency (group "dep") or install step (group "step") as the plan shows it."""
+    event("row", group=group, id=str(n), name=name, state=state, detail=str(detail), fixes=fixes_of(detail))
+
+
+def apply_steps(steps, state_of, act_of, needs, say=print):
+    """Run every TODO step that has an action (installer apply). steps: [(n, name, chk, act)];
+    state_of(chk) -> (state, detail); act_of(act) -> (ok, detail); needs: {n: (steps it needs)}.
+
+    A failed step no longer stops the steps after it (IN-1 / YG-2, 2026-12-01: a failed plugin
+    build hid that the later steps were never run). Only steps that need a failed (or skipped)
+    step are SKIPPED, and say so; the others still run. -> [(n, name, result, detail)] with
+    result done / failed / skipped; steps that were already DONE are not listed."""
+    out, bad = [], set()
+    for n, name, chk, act in steps:
+        st, det = state_of(chk)
+        if st != "TODO" or not act:
+            continue
+        blockers = [m for m in needs.get(n, ()) if m in bad]
+        if blockers:
+            det = "not run, because step %s %s" % (blockers[0], "failed" if any(
+                r[0] == blockers[0] and r[2] == "failed" for r in out) else "was not run")
+            say("  %-3s %-14s SKIPPED: %s" % (n, name, det))
+            event("apply", id=str(n), name=name, result="skipped", detail=det, after=str(blockers[0]))
+            out.append((n, name, "skipped", det))
+            bad.add(n)
+            continue
+        say("  %-3s %-14s applying: %s" % (n, name, det))
+        event("apply", id=str(n), name=name, result="running", detail=str(det))
+        try:
+            ok, res = act_of(act)
+        except Exception as e:  # noqa: BLE001  one step's crash is that step's failure
+            ok, res = False, "error: %s: %s" % (type(e).__name__, e)
+        say("  %-3s %-14s %s %s" % (n, name, "done:" if ok else "FAILED:", res))
+        event("apply", id=str(n), name=name, result="done" if ok else "failed", detail=str(res),
+              fixes=fixes_of(res), output=output_of(res))
+        out.append((n, name, "done" if ok else "failed", res))
+        if not ok:
+            bad.add(n)
+            errlog_report("error", "installer step %s (%s) failed: %s" % (n, name, res))
+    failed = [r for r in out if r[2] != "done"]
+    if failed:
+        say("")
+        say("NOT DONE (%d): %s" % (len(failed), "; ".join("step %s %s %s" % (r[0], r[1], r[2].upper()) for r in failed)))
+        say("The other steps ran. Fix the first one, then run apply again (DONE steps are not repeated).")
+    return out
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -159,6 +253,20 @@ def connector_config_check(folder):
     return True, "ReceiverIpAddress 127.0.0.1, ReceiverPort 61666, CertificateCommonName LiveMotionComm"
 
 
+def dotnet_sdks(dotnet_exe, timeout=30):
+    """Installed .NET SDK versions (["8.0.416", ...]) of a dotnet executable, [] when it is only a
+    runtime host. Found 2026-12-01 in a clean Windows VM: SimHub's .NET runtime brings dotnet.exe
+    without any SDK -> "dotnet build" failed with "No .NET SDKs were found"."""
+    if not dotnet_exe:
+        return []
+    try:
+        r = subprocess.run([dotnet_exe, "--list-sdks"], capture_output=True, text=True, timeout=timeout,
+                           env=dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1"))
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [ln.split()[0] for ln in (r.stdout or "").splitlines() if ln.strip() and ln.strip()[0].isdigit()]
+
+
 def find_openssl():
     p = shutil.which("openssl")
     if p:
@@ -171,6 +279,34 @@ def find_openssl():
             if os.path.isfile(c):
                 return c
     return None
+
+
+def find_7z():
+    """7-Zip's command-line program (needed by sc_lmcert connector fetch to take the D-BOX connector out of
+    D-BOX's own Motion Core installer) -> path or None. Same search as sc_lmcert.find_7z."""
+    for n in ("7z", "7zz", "7za"):
+        p = shutil.which(n)
+        if p:
+            return p
+    if os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), r"C:\Program Files"):
+            p = os.path.join(base or "", "7-Zip", "7z.exe")
+            if base and os.path.isfile(p):
+                return p
+    return None
+
+
+SEVENZIP_INSTALL = {"linux": "sudo pacman -S --needed 7zip (Debian/Ubuntu: sudo apt install 7zip)",
+                    "windows": "winget install -e --id 7zip.7zip"}
+
+
+def sevenzip_note():
+    """'' when 7-Zip is there; else the install line. 7-Zip is needed ONLY to take the connector 1.0.0.20036
+    out of D-BOX's Motion Core download (sc_lmcert connector fetch), so it is no installer dependency."""
+    if find_7z():
+        return ""
+    return "7-Zip is needed for connector fetch, install it first: " + SEVENZIP_INSTALL[
+        "windows" if os.name == "nt" else "linux"]
 
 
 def ossl(openssl, *args, timeout=120):
@@ -422,6 +558,7 @@ class Report:
 
     def add(self, status, area, check, detail="", fix=""):
         self.rows.append((status, area, check, detail, fix))
+        event("check", status=status, area=area, check=check, detail=str(detail), fix=str(fix or ""))
         line = "  %-4s  %-10s %-34s %s" % (status, area, check, detail)
         print(line.rstrip(), flush=True)
         if fix and status in ("FAIL", "WARN"):
@@ -436,6 +573,7 @@ class Report:
     def summary(self):
         c = self.counts()
         verdict = "FAIL" if c.get("FAIL") else ("WARN" if c.get("WARN") else "PASS")
+        event("verdict", verdict=verdict, counts=c)
         print()
         print("RESULT: %s  (%d pass, %d warn, %d fail, %d info)" % (
             verdict, c.get("PASS", 0), c.get("WARN", 0), c.get("FAIL", 0), c.get("INFO", 0)))
@@ -453,6 +591,7 @@ class Report:
                     f.write("      fix: %s\n" % fix)
             c = self.counts()
             f.write("\n%s\n" % json.dumps(c))
+        event("report", path=p)
         return p
 
 
@@ -505,3 +644,71 @@ def errlog_report(level, text):
     el = errlog()
     if el is not None and el.current() is not None:
         el.report(level, text=text)
+
+
+# ----------------------------------------------------------------------------- is the pipeline in use
+# Motion Bridge Control (and the terminal launcher) hold an OS lock on ~/lm_capture/launch/pipeline.lock
+# for as long as they run (scripts/sc_start.py claim_pipeline, CW-1). Installing, updating or replacing the
+# program files under a running window swaps its code under it (VM 2026-12-07: the setup program updated
+# while the window was open), so the installers and the setup program refuse while the lock is held.
+PIPELINE_LOCK_DIR = os.path.join(os.path.expanduser("~"), "lm_capture", "launch")
+PIPELINE_PROGRAMS = {"sc-control": "Motion Bridge Control", "sc-control-dev": "Motion Bridge Control (developer mode)",
+                     "sc_start": "the terminal launcher (sc_start.py)", "sc_start_win": "the terminal launcher (sc_start_win.py)"}
+
+
+def pipeline_holder(lock_dir=None):
+    """-> {"pid", "program", "name"} of the program that holds the pipeline lock (Motion Bridge Control or the
+    terminal launcher), or None. Read-only: takes the lock for a moment only when nobody holds it."""
+    d = lock_dir or PIPELINE_LOCK_DIR
+    path = os.path.join(d, "pipeline.lock")
+    if not os.path.isfile(path):
+        return None
+    try:
+        fh = open(path, "a+b")
+    except OSError:
+        return None
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                held = True
+            else:
+                held = False
+                fh.seek(0)
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+        else:
+            import fcntl
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                held = True
+            else:
+                held = False
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    finally:
+        fh.close()
+    if not held:
+        return None
+    info = {}
+    try:
+        with open(os.path.join(d, "pipeline.owner.json"), encoding="utf-8") as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        pass
+    info = info if isinstance(info, dict) else {}
+    prog = str(info.get("program") or "")
+    return {"pid": info.get("pid"), "program": prog,
+            "name": PIPELINE_PROGRAMS.get(prog, "Motion Bridge Control or the terminal launcher")}
+
+
+def pipeline_holder_text(h):
+    """Plain text for a refusal: which program to close, and why."""
+    who = h["name"] + (" (pid %s)" % h["pid"] if h.get("pid") else "")
+    return ("%s is open. Close it first (it stops motion), then try again: the install replaces the files "
+            "it runs from." % who)

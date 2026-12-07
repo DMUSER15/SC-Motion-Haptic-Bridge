@@ -1,5 +1,7 @@
-"""Logs card: open the newest log in your text editor, or pick one in the log viewer."""
+"""Logs card: open the newest log in your text editor, pick one in the log viewer, or collect every log into
+the bridge folder's logs/ (a folder and a .zip) for a bug report."""
 import os
+import threading
 import time
 
 from PySide6 import QtGui, QtWidgets
@@ -78,9 +80,42 @@ class Panel(Base):
     def build(self):
         self.b_latest = self.button("Open latest log", self.open_latest, "Opens the newest log in your default text editor")
         self.b_view = self.button("Log viewer…", lambda: LogViewer(self.control, self).exec())
+        self.b_collect = self.button("Collect logs", self.collect,
+                                     "Copies every log (bridge, capture server, SimHub, add-ons, error logs, verifier "
+                                     "reports, the game's LiveMotionConnector.log and Game.log) into the logs folder of "
+                                     "the bridge folder, plus a .zip of it to attach to a bug report, and opens the folder. "
+                                     "Motion is not touched. The files can contain your user name and game handle.")
+        self.collecting = False
+        self.collected = None          # result of the last collection, shown once it is done
+        self.collect_note = ""
         self.t_last = 0.0
         self.latest = None
         self.new_errors = []
+
+    def collect(self):
+        if self.collecting:
+            return
+        self.collecting = True
+        self.b_collect.setEnabled(False)
+
+        def work():
+            try:
+                self.collected = self.control.collect_logs()
+            except Exception as e:  # noqa: BLE001  shown in the window; nothing else depends on it
+                self.collected = {"error": "%s: %s" % (type(e).__name__, e)}
+                self.control.say("logs NOT collected: %s" % self.collected["error"])
+            finally:
+                self.collecting = False
+        threading.Thread(target=work, daemon=True, name="sc-control-collect-logs").start()
+
+    def _collect_done(self):
+        res, self.collected = self.collected, None
+        self.b_collect.setEnabled(True)
+        if res.get("error"):
+            self.collect_note = "collect logs failed: " + res["error"]
+            return
+        self.collect_note = "collected %d files: %s" % (res["files"], os.path.basename(res.get("zip") or res["folder"]))
+        self.control.open_path(res["folder"])
 
     def open_latest(self):
         path = self.control.latest_log()
@@ -88,6 +123,8 @@ class Panel(Base):
             self.control.open_path(path)
 
     def refresh(self, snap):
+        if self.collected is not None and not self.collecting:
+            self._collect_done()
         now = time.time()
         if now - self.t_last > 5:
             self.t_last = now
@@ -106,4 +143,6 @@ class Panel(Base):
                                                     if os.path.exists(self.latest) else "?"))
         else:
             self.status.setText("no logs yet")
+        if self.collect_note:
+            self.status.setText(self.status.text() + "; " + self.collect_note)
         self.b_latest.setEnabled(bool(self.latest))

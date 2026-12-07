@@ -1,11 +1,13 @@
-"""MFD add-on card: status, Restart MFD, which surfaces start, the configurator, and Install MFD /
+"""Old MFD 0.4 add-on card (DEPRECATED: replaced by MFD2, p_mfd2.py; hidden while MFD2 is installed):
+status, Restart MFD, which surfaces start, the configurator, and Install MFD /
 Update MFD. Shown when the add-on is installed or can be installed (a clone at the mfd_source setting or
 the catalog entry in addons/catalog.json).
 
 Install MFD (not installed): downloads the newest release of the catalog's repository (or installs your
 clone), checks every file against its release.json and runs the MFD's own installer, after you confirm.
 The button reads UPDATE MFD when the update check found a newer release; it opens the update dialog
-for the MFD only (same checks and rollback as the Updates card).
+for the MFD only (same checks and rollback as the Updates card). Remove MFD (installed) uninstalls it:
+its own remove step runs, its program files are deleted, its settings are kept.
 
 The MFD only receives a copy of the telemetry from the bridge; nothing on this card stops or
 restarts motion, SimHub or the bridge. Restart MFD asks a running MFD to restart its surfaces in
@@ -41,6 +43,10 @@ class Panel(Base):
                                      "the bridge. Use it after closing a window by hand or when the deck shows nothing.")
         self.b_conf = self.button("MFD configurator", self.control.open_mfd_configurator)
         self.b_inst = self.button("Install MFD", self.install_or_update)
+        self.b_remove = self.button("Remove MFD…", lambda: self.ctx.window.remove_mfd("mfd"),
+                                    "Uninstall the MFD add-on from this PC: it is stopped, its Start menu entries go, its "
+                                    "program files are deleted. Its settings are kept. Motion is not touched. You are "
+                                    "asked first.")
         self.offer_cache = None
         self.t_offer = 0.0
 
@@ -59,6 +65,9 @@ class Panel(Base):
         return self.offer_cache
 
     def visible_for(self, snap):
+        # MFD2 replaces this card: with MFD2 installed the MFD card is MFD2's (p_mfd2.py)
+        if self.control.mfd2_info().get("installed"):
+            return False
         return bool(self._info().get("installed")) or bool(self._offer().get("source"))
 
     @staticmethod
@@ -153,7 +162,10 @@ class Panel(Base):
             self.surf_area.setVisible(False)
             self.b_conf.setEnabled(False)
             self.b_restart.setEnabled(False)
+            self.b_remove.setVisible(False)
             return
+        self.b_remove.setVisible(True)
+        self.b_remove.setEnabled(not task)
         self.surf_area.setVisible(True)
         self._surfaces()
         running = dict(snap["addons"]).get("mfd")
