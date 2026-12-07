@@ -141,7 +141,7 @@ def files_to_install():
               "sc_uninstall_win.py"):
         out[p] = os.path.join(HERE, p)
     for p in ("scm_common.py", "scm_checks.py", "scm_motion_hw.py", "scm_simdef.py", "scm_update.py",
-              "scm_ports.py", "scm_proc.py", "scm_addons.py"):
+              "scm_ports.py", "scm_proc.py"):
         out[p] = os.path.join(REPO, "setup", "common", p)
     out["scm_manifest.py"] = os.path.join(REPO, "tools", "scm_manifest.py")
     # the release record (version + file list) of a downloaded or cloned public release; the
@@ -268,7 +268,16 @@ def s_desc():
     return ("DONE", det) if ok else ("BLOCKED", "%s %s: rebuild it with py -3 tools\\motion_schema.py build" % (DESC, det))
 
 
+# Files that must NOT stay in the install folder: installer.10 copied scm_addons.py there, and because the
+# control window puts the install folder first on its path, that copy (which finds no addons/catalog.json
+# next to it) hid the MFD card (VM 2026-12-07). The uninstaller loads it from the program folder instead.
+STALE = ("scm_addons.py",)
+
+
 def s_files():
+    stale = [n for n in STALE if os.path.isfile(os.path.join(INSTALL, n))]
+    if stale:
+        return "TODO", "remove %s from %s (left by an older version)" % (", ".join(stale), INSTALL)
     want = files_to_install()
     miss = [n for n, p in want.items() if not os.path.isfile(p)]
     if miss:
@@ -471,6 +480,10 @@ def s_motion():
 
 def a_files():
     os.makedirs(INSTALL, exist_ok=True)
+    for name in STALE:
+        p = os.path.join(INSTALL, name)
+        if os.path.isfile(p):
+            os.remove(p)
     n = 0
     for name, src in files_to_install().items():
         dst = os.path.join(INSTALL, name)

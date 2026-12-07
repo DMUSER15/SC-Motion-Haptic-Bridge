@@ -4,8 +4,11 @@
 
 0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. **The platform movement values change** (installer.8): SimHub now gets a yaw heading (below). The version has no "-alpha" any more.
 
+### MFD card back (installer.11)
+- **The MFD card is back in Motion Bridge Control**: installer.10 put a copy of the add-on installer next to the uninstaller, and the window used that copy, which could not find the add-on list, so the MFD card disappeared. That copy is no longer installed; running the setup program (Install) removes the one installer.10 left.
+
 ### Setup and uninstall fixes (installer.10)
-- **Uninstall removes add-ons again** (MFD, MFD2): the uninstaller in Settings → Apps could not load the add-on installer, so add-ons stayed after an uninstall. The installer now copies it next to the uninstaller, and an older install's uninstaller uses the program folder's copy.
+- **Uninstall removes add-ons again** (MFD, MFD2): the uninstaller in Settings → Apps could not load the add-on installer, so add-ons stayed after an uninstall. It now loads it from the program folder (which is removed after the add-ons).
 - **Install MFD really installs MFD2**: the add-on catalog dropped MFD2's release-tag prefix when it was read, so installer.9's Install MFD picked the old MFD's release for MFD2 and refused it. The old MFD's updates still only ever offer MFD 0.4 releases.
 - Hardening: an add-on's own program is only started for a tap with a valid add-on name, and a path on another drive no longer stops the launcher with an error.
 - **Setup program after an uninstall**: "Replace with a fresh copy" failed with "[WinError 2] The system cannot find the file specified" when the old program folder had just been removed. The download now simply becomes the program folder, and **Check again** looks at the folder again instead of the one it saw when the window opened.

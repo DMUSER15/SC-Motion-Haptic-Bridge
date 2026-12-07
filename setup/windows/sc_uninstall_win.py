@@ -443,11 +443,12 @@ def remove_addons(say=print):
     """Run every installed add-on's own remove step (Start menu entries, tap files, launchers) before the add-on
     folder is deleted. VM 2026-12-05: the MFD's "Start StarCitizen - Motion + MFD" entry stayed after Uninstall
     because the folder was deleted without it. -> [problem text]."""
+    # The installed uninstaller (%USERPROFILE%\sc-motion) has no scm_addons.py next to it (on purpose: a copy
+    # there hid the control window's MFD card): load it from the program folder, which is still there
+    # because the add-ons part runs before the program folder part (VM 2026-12-07: add-ons stayed).
     try:
         import scm_addons as A
     except ImportError:
-        # installs before installer.10 did not copy scm_addons.py next to the uninstaller (VM 2026-12-07:
-        # the add-ons stayed): use the program folder's copy
         for d, _ok, _why in program_folders(load_config()):
             common = os.path.join(d, "setup", "common")
             if os.path.isfile(os.path.join(common, "scm_addons.py")) and common not in sys.path:

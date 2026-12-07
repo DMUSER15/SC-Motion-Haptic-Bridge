@@ -24,7 +24,7 @@
   },
   "CHANGELOG.md": {
    "role": "doc",
-   "sha256": "09ac6318903a2dab7684d9b9858ff80f330d8dca70cd2988712c2a423389fea8"
+   "sha256": "4aaf17dd4f494a2560de327ab52b8fceeca3c5020177084f4e2d40882858c046"
   },
   "LICENSE": {
    "role": "doc",
@@ -344,7 +344,7 @@
   },
   "setup/windows/sc_install_win.py": {
    "role": "setup",
-   "sha256": "558b15bb199b87a6e611cf3a6a0ddaa44422d797eab9f0f8e4793c8451446c85"
+   "sha256": "829d9e57c4a85c68539844bef01fd562a7e848672e607c5cffd35e62512dc2f7"
   },
   "setup/windows/sc_start_win.py": {
    "role": "setup",
@@ -352,7 +352,7 @@
   },
   "setup/windows/sc_uninstall_win.py": {
    "role": "setup",
-   "sha256": "8f424c440db9d0889a29546372788a8e6cbc5f98df1f51989919176c08a8d87f"
+   "sha256": "7058ef4d18af9be423a9980294ed15a9cd0cc471b9fc1bc7be3cd9b32a299e33"
   },
   "setup/windows/sc_verify_win.py": {
    "role": "setup",
@@ -423,6 +423,6 @@
  "motion_values_changed": true,
  "name": "SC-Motion-Haptic-Bridge",
  "setup_release": true,
- "tag": "v0.3.0-alpha.installer.10",
- "version": "0.3.0-alpha.installer.10"
+ "tag": "v0.3.0-alpha.installer.11",
+ "version": "0.3.0-alpha.installer.11"
 }
