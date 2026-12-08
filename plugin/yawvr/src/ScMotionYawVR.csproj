@@ -1,0 +1,67 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    SC Motion YawVR - YawVR GameLink plugin for Star Citizen (UNTESTED testing branch, docs/YAWVR.md).
+    Built by the installers (setup/common/scm_yawvr.py); by hand:
+      dotnet build plugin/yawvr/src/ScMotionYawVR.csproj -c Release -p:GameLinkLib=<folder with YawGLAPI.dll>
+    Output: plugin/yawvr/src/bin/Release/net8.0/ScMotionYawVR.dll  -> copy into GameLink's Gameplugins folder.
+
+    References point at GameLink's own DLLs and are NOT copied (Private=false): GameLink always
+    loads its own versions. If GameLink's folder has no System.ComponentModel.Composition.dll /
+    Newtonsoft.Json.dll, NuGet reference packages are used for building only (never copied).
+    Effects.cs and MiniJson.cs are the SC Haptics plugin's own files (plugin/src), compiled in.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>ScMotionYawVR</AssemblyName>
+    <RootNamespace>StarCitizenHaptics</RootNamespace>
+    <Version>0.4.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <NoWarn>$(NoWarn);CA1416;CS0649</NoWarn>
+    <GameLinkLib Condition="'$(GameLinkLib)' == ''">$(GameLinkDir)</GameLinkLib>
+    <YawGLAPIDll Condition="'$(YawGLAPIDll)' == ''">$(GameLinkLib)/YawGLAPI.dll</YawGLAPIDll>
+  </PropertyGroup>
+
+  <Target Name="CheckGameLink" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(YawGLAPIDll)')"
+           Text="YawGLAPI.dll not found at '$(YawGLAPIDll)'. Pass -p:GameLinkLib=&lt;GameLink folder that holds YawGLAPI.dll&gt; (the installers find it)." />
+  </Target>
+
+  <ItemGroup>
+    <Compile Include="../../src/Effects.cs" Link="Shared/Effects.cs" />
+    <Compile Include="../../src/MiniJson.cs" Link="Shared/MiniJson.cs" />
+    <EmbeddedResource Include="default.yawglprofile" LogicalName="ScMotionYawVR.default.yawglprofile" />
+    <EmbeddedResource Include="vehicle_classes.json" LogicalName="ScMotionYawVR.vehicle_classes.json" />
+    <EmbeddedResource Include="../../effects.default.json" LogicalName="ScMotionYawVR.effects.default.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="YawGLAPI">
+      <HintPath>$(YawGLAPIDll)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(GameLinkLib)/System.ComponentModel.Composition.dll')">
+    <Reference Include="System.ComponentModel.Composition">
+      <HintPath>$(GameLinkLib)/System.ComponentModel.Composition.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('$(GameLinkLib)/System.ComponentModel.Composition.dll')">
+    <PackageReference Include="System.ComponentModel.Composition" Version="8.0.0" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(GameLinkLib)/Newtonsoft.Json.dll')">
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(GameLinkLib)/Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('$(GameLinkLib)/Newtonsoft.Json.dll')">
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

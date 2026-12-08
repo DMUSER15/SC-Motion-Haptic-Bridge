@@ -238,8 +238,22 @@ def sec_cert(R, gp):
           "python3 setup/linux/sc_motion_install.py apply (step 5); check: python3 tools/motion_schema.py check")
 
 
+def simhub_used():
+    """False only when the installed motion outputs are known and SimHub is not one of them
+    (YawVR only). Same rule as the Windows verifier (PR-4)."""
+    try:
+        import scm_output
+        return "simhub" in scm_output.installed()
+    except Exception:  # noqa: BLE001  older install without the output module: SimHub as before
+        return True
+
+
 def sec_simhub(R):
     shd = L.simhub_dir()
+    if not simhub_used():
+        R.add("INFO", "simhub", "SimHub", "not one of your motion outputs (YawVR only): SimHub prefix, game "
+              "definition, active game and SC Haptics plugin not checked")
+        return
     others = [x["prefix"] for x in L.find_simhub_copies() if not x["used"]]
     if others:
         R.add("INFO", "simhub", "other SimHub copies (not used)", "; ".join(others))
@@ -402,6 +416,7 @@ def main(argv):
     sec_motion(R)
     sec_launch(R)
     running = sec_runtime(R)
+    K.yawvr_checks(R, "python3 setup/linux/sc_motion_install.py apply")
     rc = 0
     if "--live" in args:
         rc = live(R, running)

@@ -40,12 +40,65 @@ or `py -3 %USERPROFILE%\sc-motion\sc_start_win.py gui`.
 | Card | Shows | Buttons |
 |---|---|---|
 | Updates | each installed app: current version, update available, problems | Check now; Show updates |
-| Motion bridge | pipeline state, **heartbeat** (the light flashes with each status line of the bridge: green telemetry flowing, blue running without game data, red not responding), **certificates** (installed correctly / WARN / FAIL, TLS self-test), the start-up steps | Start / Restart motion; Stop motion; Repair; Continue anyway (after a failed certificate check) |
+| Motion bridge | pipeline state, **heartbeat** (the light flashes with each status line of the bridge: green telemetry flowing, blue running without game data, red not responding), **certificates** (installed correctly / WARN / FAIL, TLS self-test), the start-up steps; **Start with the bridge** check boxes: SimHub (when SimHub is installed), YawVR GameLink (when the GameLink plugin is added; off by default), RSI Launcher — the same settings as the Settings menu | Start / Restart motion; Stop motion; Repair; Continue anyway (after a failed certificate check) |
 | SimHub | running, more than one, or **orphan** (listed, but its Wine server is gone: no window, does nothing) | Start SimHub; End orphan and restart (after a rig check) |
+| Motion output | the routing (0.3.1): SimHub motion + shakers / shakers only / off, GameLink motion + vibration / vibration only / off. With SimHub only: **Install YawVR GameLink** (early alpha, below). With YawVR: GameLink profiles single (default) or multiple (opt-in) | quick buttons SimHub, GameLink, Off (motion to one program at a time); two drop-downs + **Apply**; **Use multiple profiles…** (warning + typed YES), **Back to a single profile**, **YawVR test report…**, **Update YawVR GameLink plugin** (plugin older than 0.4) (docs/YAWVR.md) |
+| Motion profiles | **which motion path the profiles are for** (SimHub, or YawVR GameLink when YawVR is the active output; nothing while the output is off) | SimHub: **Create SimHub profiles…**, **Check SimHub profiles**; YawVR: **Create GameLink profile…**, **Check a GameLink profile…**; Open folder (below) |
 | RSI Launcher / Star Citizen | launcher / game running; what is still missing before a launch | Start RSI Launcher; Restart RSI Launcher… (when one is already open, perhaps without a window) |
 | Wine clean-up | the last clean-up; the option to clean up when the window closes | Clean up Wine… (lists what is left in the game prefix — RSI Launcher, Gamescope, Wine helpers — and in SimHub's prefix; untick what stays; SimHub only after the rig check) |
 | MFD add-on | installed: running / stopped; which surfaces start (tick boxes). Not installed: shown when it can be installed (catalog entry or a clone at `mfd_source`) | Restart MFD (surfaces restart in place, or the MFD starts again if it stopped; motion, SimHub and the bridge are not touched), MFD configurator, **Install MFD** / **UPDATE MFD** (below) |
 | Logs | the newest log; a mark when a new error log was saved | Open latest log (your text editor); Log viewer; **Collect logs** (below) |
+
+### Install YawVR GameLink (0.3.1, early alpha)
+Shown on the Motion output card when only SimHub is installed. It opens a dialog with:
+- the **EARLY ALPHA** warning (nobody has ridden it on a YawVR seat yet; Emulator or empty seat first, E-stop),
+- the **outstanding issues** (built into the release, the same list as docs/YAWVR.md → Known issues) and a link to
+  that page,
+- what Install does (plugin 0.4.0-alpha built with dotnet against GameLink's own YawGLAPI.dll and copied into its
+  Gameplugins folder, the YawVR tap file, YawVR recorded next to SimHub),
+- a tick box **I have read the warning and the outstanding issues…**; **Install** stays disabled until it is ticked.
+
+Install runs as a task (GameLink must be closed; a failure goes to the error log with the reason). SimHub keeps
+motion: nothing moves on the YawVR side until you change the routing. Then **Restart motion** once. With plugin 0.3.x
+already installed the button reads **Update YawVR GameLink plugin**.
+
+### Routing (0.3.1, early alpha)
+Two drop-downs, one per program, and **Apply**; quick buttons **SimHub**, **GameLink**, **Off**. Motion goes to one
+program at a time: choosing Motion for one moves the other to shakers only / vibration only. Haptics can be on for
+both. While Star Citizen runs the card asks first when a program's motion turns on. Details: docs/YAWVR.md → Routing.
+
+### Start with the bridge
+SimHub and YawVR GameLink start after the bridge self-test (each only when installed, and never a second copy);
+GameLink through Steam (`steam://rungameid/3376270`; a non-Steam GameLink folder: its .exe on Windows, by hand on
+Linux). The RSI Launcher starts once the start-up has finished (once per window). GameLink is off by default.
+
+### Motion profiles (per class, from your own profile)
+
+YawVR GameLink: a per-class profile moves the seat only after the opt-in **Use multiple profiles…** on the Motion output
+card (plugin 0.3.0; single profile by default, docs/YAWVR.md).
+Classes: Small / Medium / Large ships (size 1–2 / 3–4 / 5 and up), Gravlev, Ground, On Foot (also power suits);
+a vehicle that cannot be placed counts as Medium. The same classes for SimHub and for the YawVR plugin.
+- **SimHub** (also for a YawVR seat driven by SimHub): export your Star Citizen motion profile from SimHub
+  (Motion → Profiles → Export) and pick it. The card writes one profile per class to `~/sc-motion-profiles/simhub/`
+  (in SimHub's Import dialog under Wine: `Z:\home\<you>\sc-motion-profiles\simhub\`),
+  each an **exact copy of yours** with its own vehicle list; every known vehicle is in exactly one. Import them in
+  SimHub (it asks to overwrite profiles of the same name), set profile switching to Automatic, then tune each class
+  by hand for your platform.
+- **YawVR GameLink** (only while YawVR is the active output; the Motion output card points here after the switch):
+  export your GameLink profile for *Star Citizen (SC Motion Bridge)* and pick it. The card writes one GameLink
+  profile to `~/sc-motion-profiles/gamelink/` with **your motion rows copied for every class** onto that class's
+  inputs (`Small_PitchRate`, …; plugin 0.2.1 or newer), the Ground copies off until ground data is confirmed.
+  Plugin 0.2.2: ships you gave their own SimHub profile (your class overrides) also get rows on an own-ship slot
+  (Ship1–Ship3, up to three); the card's report gives the `Class overrides` text to paste into the plugin settings.
+  Import it in GameLink, make it active, tune each class's rows by hand.
+- **One motion path at a time.** SimHub's choice when a vehicle is in two profiles is not documented, so
+  *Check SimHub profiles* reads SimHub's profile store `PluginsData/Common/MotionPlugin.GeneralSettingsV2.json` in
+  SimHub's folder (every motion profile is in that one file; the copies in `_Backups/` are ignored; nothing is
+  changed) and lists every vehicle in more than one
+  profile and every vehicle in none (SimHub then keeps the last profile). *Check a GameLink profile* warns when
+  motion rows on the plain inputs and on class inputs are both on (both would move the seat). SimHub and YawVR
+  are never active together (Motion output card).
+- Nothing is written into SimHub's or GameLink's folders.
 
 ### Collect logs (for a bug report)
 **Collect logs** on the Logs card copies every log into a collection folder (Linux: the bridge folder's
@@ -80,7 +133,8 @@ crash.
    waits for Repair or Continue anyway, nothing is started before that); leftovers stopped.
 3. Capture server, TLS self-test, bridge.
 4. Bridge self-test with zero motion, **only while SimHub is not running** (nothing reaches the rig).
-5. Add-ons; then SimHub (never a second one; an orphan is ended only after you confirm).
+5. Add-ons; then SimHub (never a second one; an orphan is ended only after you confirm); then YawVR GameLink
+   when it is installed and "Start with the bridge: YawVR GameLink" is ticked.
 6. The RSI Launcher starts by itself after a good start-up (setting "Start the RSI Launcher after
    the start-up", on by default; once per window). Opening the launcher is always safe for the
    rig: the game sends no motion before you are spawned, so there is no rig check here. The

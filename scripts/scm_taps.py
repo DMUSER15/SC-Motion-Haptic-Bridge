@@ -10,6 +10,15 @@ An add-on asks for its own copy of the telemetry with one small file in the taps
   - The launcher (sc_start.py) starts each usable tap's "run" command after its self-test and
     stops it (Ctrl-C first) when it stops the pipeline.
   - Removing the file removes the tap at the next start.
+  - "motion": true (optional, UNTESTED testing branch) marks a tap that drives a motion platform
+    (the YawVR GameLink plugin). The tee sends it posts only while it is the active motion output
+    (scm_output.py: SimHub OR one motion tap, never both); its name is the output's name.
+  - Motion taps live in the subfolder taps.d/motion/ (same file format; "motion" may be left out
+    there). Versions before the YawVR output read only taps.d/*.json and know nothing about
+    "motion", so they would send a motion tap in taps.d every post next to SimHub (two platforms
+    moving). In the subfolder those versions never see it: going back to such a version drops the
+    motion tap instead. A motion tap still in taps.d is used, with a note; the installer's apply
+    moves it.
 
 A tap is usable when: the file is a JSON object under 64 KB, "name" is 2-32 lower-case letters,
 digits, - or _ and equals the file name, "port" is inside an add-on range and is not a bridge
@@ -42,6 +51,7 @@ BRIDGE_PORTS = frozenset((61666, 61700, 61701, 61702, 61703, 61709, 61710, 30777
 MAX_TAPS = 8
 MAX_FILE = 64 * 1024
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
+RESERVED_NAMES = frozenset(("simhub", "off"))   # motion output names that are not taps
 
 
 def config_dir():
@@ -59,6 +69,13 @@ def taps_dir():
     return os.path.join(config_dir(), "taps.d")
 
 
+MOTION_SUBDIR = "motion"
+
+
+def motion_taps_dir(folder=None):
+    return os.path.join(folder or taps_dir(), MOTION_SUBDIR)
+
+
 def _int(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
@@ -68,47 +85,71 @@ def port_ok(port):
 
 
 def load(folder=None):
-    """-> (taps, notes). taps: [{"name", "port", "run" (list or None), "file"}] in file-name order;
-    notes: one text per file that was skipped or disabled."""
+    """-> (taps, notes). taps: [{"name", "port", "run" (list or None), "motion" (bool), "file"}]:
+    taps.d/*.json in file-name order, then taps.d/motion/*.json (motion taps) in file-name order;
+    notes: one text per file that was skipped or disabled, and per motion tap still in taps.d."""
     folder = folder or taps_dir()
-    taps, notes, used = [], [], set()
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
-    except OSError:
-        return taps, notes
-    for n in names:
-        path = os.path.join(folder, n)
-        stem = n[:-5]
+    taps, notes, used, names = [], [], set(), set()
+    for sub, motion_dir in ((folder, False), (motion_taps_dir(folder), True)):
         try:
-            if os.path.islink(path) or not os.path.isfile(path):
-                raise ValueError("not a plain file")
-            if os.path.getsize(path) > MAX_FILE:
-                raise ValueError("larger than %d bytes" % MAX_FILE)
-            with open(path, encoding="utf-8-sig") as f:
-                rec = json.load(f)
-            if not isinstance(rec, dict):
-                raise ValueError("not a JSON object")
-            name = rec.get("name")
-            if not isinstance(name, str) or not NAME_RE.match(name) or name != stem:
-                raise ValueError("'name' must equal the file name (2-32 of a-z 0-9 - _)")
-            if rec.get("enabled", True) is False:
-                notes.append("%s: disabled (\"enabled\": false)" % n)
-                continue
-            port = rec.get("port")
-            if not port_ok(port):
-                raise ValueError("port %r is not an add-on port (%s)" % (port, ", ".join("%d-%d" % r for r in RANGES)))
-            if port in used:
-                raise ValueError("port %d is already used by another tap" % port)
-            if len(taps) >= MAX_TAPS:
-                raise ValueError("more than %d taps" % MAX_TAPS)
-            run = rec.get("run")
-            if run is not None and not isinstance(run, list):
-                raise ValueError("'run' must be a list")
-            used.add(port)
-            taps.append({"name": name, "port": port, "run": run, "file": path})
-        except (OSError, ValueError) as e:
-            notes.append("%s: skipped (%s)" % (n, e))
+            files = sorted(n for n in os.listdir(sub) if n.endswith(".json"))
+        except OSError:
+            continue
+        for n in files:
+            path = os.path.join(sub, n)
+            label = (MOTION_SUBDIR + "/" + n) if motion_dir else n
+            try:
+                t = _read(path, n[:-5], motion_dir, used, names, len(taps))
+                if t is None:
+                    notes.append("%s: disabled (\"enabled\": false)" % label)
+                    continue
+                if t["motion"] and not motion_dir:
+                    notes.append("%s: motion tap in taps.d: a version without the YawVR output would send it "
+                                 "motion next to SimHub; the installer's apply moves it to taps.d/%s/"
+                                 % (label, MOTION_SUBDIR))
+                used.add(t["port"])
+                names.add(t["name"])
+                taps.append(t)
+            except (OSError, ValueError) as e:
+                notes.append("%s: skipped (%s)" % (label, e))
     return taps, notes
+
+
+def _read(path, stem, motion_dir, used, names, count):
+    """One tap file -> tap dict, None when disabled; ValueError says why it is not usable."""
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise ValueError("not a plain file")
+    if os.path.getsize(path) > MAX_FILE:
+        raise ValueError("larger than %d bytes" % MAX_FILE)
+    with open(path, encoding="utf-8-sig") as f:
+        rec = json.load(f)
+    if not isinstance(rec, dict):
+        raise ValueError("not a JSON object")
+    name = rec.get("name")
+    if not isinstance(name, str) or not NAME_RE.match(name) or name != stem:
+        raise ValueError("'name' must equal the file name (2-32 of a-z 0-9 - _)")
+    if rec.get("enabled", True) is False:
+        return None
+    port = rec.get("port")
+    if not port_ok(port):
+        raise ValueError("port %r is not an add-on port (%s)" % (port, ", ".join("%d-%d" % r for r in RANGES)))
+    if port in used:
+        raise ValueError("port %d is already used by another tap" % port)
+    if name in names:
+        raise ValueError("another tap is already named %r" % name)
+    motion = rec.get("motion", motion_dir)
+    if not isinstance(motion, bool):
+        raise ValueError("'motion' must be true or false")
+    if motion_dir and not motion:
+        raise ValueError("a tap in taps.d/%s must be a motion tap" % MOTION_SUBDIR)
+    if motion and name in RESERVED_NAMES:
+        raise ValueError("a motion tap may not be named %r" % name)
+    if count >= MAX_TAPS:
+        raise ValueError("more than %d taps" % MAX_TAPS)
+    run = rec.get("run")
+    if run is not None and not isinstance(run, list):
+        raise ValueError("'run' must be a list")
+    return {"name": name, "port": port, "run": run, "motion": motion, "file": path}
 
 
 def addons_dir():
@@ -176,7 +217,7 @@ def main():
     print("taps folder: %s" % taps_dir())
     for t in taps:
         argv, why = run_command(t)
-        print("  %-10s UDP %d  %s" % (t["name"], t["port"],
+        print("  %-10s UDP %d %s %s" % (t["name"], t["port"], "[motion]" if t["motion"] else "",
                                      ("starts: " + " ".join(argv[1:])) if argv else ("not started: " + why) if why else "no run command"))
     for n in notes:
         print("  " + n)

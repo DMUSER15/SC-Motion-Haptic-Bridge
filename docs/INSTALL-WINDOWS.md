@@ -149,9 +149,19 @@ Then it runs the steps that are TODO:
 | 8 | simdef | installs SimHub's game definition **"Star Citizen"** and registers it in `%LOCALAPPDATA%\SimHub\ExternalSims\Registrations` (SimHub closed). A usable one that is already registered is kept |
 | 9 | plugin | builds the **SC Haptics** plugin (`dotnet`) and copies `SCHaptics.dll` into SimHub |
 | 10 | effects | `%USERPROFILE%\sc_haptics\effects.json`, your effects (never overwritten later) |
-| 11 | shortcut | Start menu entry **Start StarCitizen - Motion Enabled** |
+| 11 | shortcut | the terminal launcher `%USERPROFILE%\sc-motion\Start-SCMotion.cmd`. 0.3.1: no Start menu entry of its own when the control window is installed (the old **Start StarCitizen - Motion Enabled** entry is moved to `%USERPROFILE%\sc-motion\legacy`) |
 | 12 | motion-hw | **optional**: `none` (default), `thanos` (example) or `other`; information only, never blocks |
 | 13 | control-window | installs PySide6 for your user (pip, about 200 MB) if missing, then the Start menu entry **Motion Bridge Control** |
+
+### Optional: YawVR GameLink as the motion output (testing)
+
+SimHub stays the default. To drive a **YawVR** seat through **YawVR GameLink** instead of (or next to) SimHub, close GameLink and run:
+
+```powershell
+py -3 setup\windows\sc_install_win.py apply --outputs both
+```
+
+That adds steps **15–17**: build the GameLink plugin (needs the **.NET 8 SDK**: `winget install Microsoft.DotNet.SDK.8`) and copy it into GameLink's `Gameplugins` folder, write the tap file `taps.d\motion\yawvr.json` (UDP 61705; if that port is taken it uses the first free port from 61720 and says so: set the same port in GameLink's plugin settings), and the active motion output. **A FAILED step 15 means the plugin did not build** (most often: no .NET 8 SDK, or GameLink running); steps 16 and 17 then wait for it. Fix the cause and run `apply` again. Already installed with SimHub only? The control window's **Motion output** card has **Install YawVR GameLink** (early alpha: it shows the warning and the outstanding issues first). The card's routing then chooses motion, haptics only or off per program. Details, first runs and the GameLink profile: [YAWVR.md](YAWVR.md).
 
 If a step says "permission denied", PowerShell was not elevated: run the `-Apply` line again **as administrator** with the same account.
 
@@ -185,14 +195,14 @@ py -3 $env:USERPROFILE\sc-motion\sc_verify_win.py --live
 
 - **INFO lines are normal.** With nothing running you will see `game no, SimHub no, pipeline no`, and `motion hardware none` if you did not choose a platform in installer step 12.
 - **`--live` adds these checks, all PASS:** capture server listening on `127.0.0.1:61666`; TLS self-test (the server validates against the game's certificate); bridge listening on UDP 61700; bridge → SimHub packet answered (with the bundled game definition, 522-byte packets, motion values all zero because no game is running); and the copy for the plugin received byte for byte.
+- **YawVR GameLink installed:** three more rows (GameLink plugin, YawVR tap, active output). With YawVR only, the SimHub rows become one INFO line.
 - Any `WARN` or `FAIL`: see [VERIFY.md](VERIFY.md), fix it, and run again. If it will not clear, open an Issue and paste the full output.
 
 ## 9. Start
 
-Start the pipeline **from the Start menu**, one of:
+Start the pipeline **from the Start menu: Motion Bridge Control** (installer step 13): a window with a card for each part (updates, motion bridge, SimHub, RSI Launcher, logs) and buttons instead of prompts. It runs the same steps as below; the rig check is a checklist instead of the Enter key. Guide: [CONTROL-WINDOW.md](CONTROL-WINDOW.md). Keep it open while you play; closing it stops the bridge.
 
-- **Motion Bridge Control** (installer step 13): a window with a card for each part (updates, motion bridge, SimHub, RSI Launcher, logs) and buttons instead of prompts. It runs the same steps as below; the rig check is a checklist instead of the Enter key. Guide: [CONTROL-WINDOW.md](CONTROL-WINDOW.md). Keep it open while you play; closing it stops the bridge.
-- **Start StarCitizen - Motion Enabled** (the terminal launcher, step 11), described below.
+That is the **only** Start menu entry (0.3.1). The older entry **Start StarCitizen - Motion Enabled** is moved out of the Start menu (to `%USERPROFILE%\sc-motion\legacy`, not deleted) by the installer, by an update and when Motion Bridge Control opens, because starting both made them fight over the bridge. Without Motion Bridge Control (no PySide6) the installer still makes the old entry. The terminal launcher stays available as `%USERPROFILE%\sc-motion\Start-SCMotion.cmd` (described below); never run it while Motion Bridge Control is open.
 
 The terminal launcher opens its own PowerShell window. Do not start it from another window, and leave that window open while you play.
 

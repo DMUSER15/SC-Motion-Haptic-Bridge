@@ -92,6 +92,10 @@ Motion Bridge Control and the terminal launcher check GitHub for a newer release
 
 New: `python3 ~/sc_start.py rollback` (Windows: `sc_start_win.py rollback`) undoes the newest update from its backup. Details: [docs/UPDATING.md](docs/UPDATING.md).
 
+## YawVR (testing branch, untested)
+
+This branch (`yawvr-testing`) adds a YawVR GameLink output (not tested on a seat) to 0.3.0: install SimHub, YawVR or both, and switch between them while running (one at a time). Read [docs/YAWVR.md](docs/YAWVR.md) first. **One GameLink profile by default; one profile per vehicle class is an opt-in with a warning** (it can give unexpected, possibly intense motion), with **Back to a single profile** to roll back. Checked in YawVR GameLink and an emulated GameLink (no seat); nobody has run it on a YawVR seat yet. Please send what did and did not work with **YawVR test report…** (Motion output card). Releases do not contain it.
+
 ## Add-ons
 
 **[SC-MFD-Motion-Addon](https://github.com/DMUSER15/SC-MFD-Motion-Addon)** is the first add-on: **MFD2**, a multi-function display on a touch screen, a Stream Deck or a second monitor (flight, systems, combat pages; buttons send the game's keys). Install it from Motion Bridge Control's MFD card (**Install MFD**), then press **Restart motion** so it starts; the card has the **MFD2 configurator** and **Remove MFD2…** to uninstall it (its settings are kept). The older Python MFD 0.4 stays available for a rollback: `addon install mfd`.

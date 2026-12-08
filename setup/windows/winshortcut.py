@@ -12,6 +12,10 @@ Used by the installer (sc_install_win.py step 13) and by the terminal launcher a
 gets the entry too. A record next to the launcher (control_window.json) remembers what the entry
 points at; the entry is written again only when that changes (moved repository folder, other
 Python) or the .lnk file is gone. Nothing else is changed.
+0.3.1: the control window is the one Start menu entry. remove_legacy_entry() moves the old terminal-launcher
+entry "Start StarCitizen - Motion Enabled" out of the Start menu (into <install>\\legacy, not deleted) once
+the control window entry exists, so the two can no longer be started side by side and fight over the bridge.
+The terminal launcher itself stays: <install>\\Start-SCMotion.cmd.
 Test override: SC_SCM_LNK_STANDIN=1 (not on Windows) writes the entry's settings as JSON in place
 of a .lnk, so the launcher and installer paths can be exercised on Linux.
 """
@@ -25,6 +29,7 @@ TITLE = "Motion Bridge Control"
 # entries of earlier versions: removed when the current one is written (0.3.0 renamed the entry)
 OLD_TITLES = ("Star Citizen Motion - Control window",)
 RECORD = "control_window.json"
+LEGACY_TITLE = "Start StarCitizen - Motion Enabled"
 
 
 def start_menu():
@@ -36,6 +41,27 @@ def lnk_path():
     return os.path.join(start_menu(), TITLE + ".lnk")
 
 
+def legacy_lnk_path():
+    return os.path.join(start_menu(), LEGACY_TITLE + ".lnk")
+
+
+def remove_legacy_entry(install_dir, repo=None):
+    """Move the old "Start StarCitizen - Motion Enabled" entry out of the Start menu, only when the
+    control window entry exists (never leaves you without an entry). -> (changed, text)."""
+    old = legacy_lnk_path()
+    if not os.path.isfile(old):
+        return False, "no old Start menu entry"
+    if not os.path.isfile(lnk_path()):
+        return False, "old entry kept: the control window entry \"%s\" is not there yet" % TITLE
+    dest_dir = os.path.join(install_dir, "legacy")
+    os.makedirs(dest_dir, exist_ok=True)
+    dest = os.path.join(dest_dir, LEGACY_TITLE + ".lnk")
+    if os.path.exists(dest):
+        import time
+        dest = os.path.join(dest_dir, "%s.%s.lnk" % (LEGACY_TITLE, time.strftime("%Y%m%d_%H%M%S")))
+    os.replace(old, dest)
+    return True, ("old Start menu entry \"%s\" moved to %s (the control window starts everything; terminal "
+                  "launcher: %s)" % (LEGACY_TITLE, dest, os.path.join(install_dir, "Start-SCMotion.cmd")))
 def old_lnks():
     """Start menu entries of earlier versions that are still there (0.3.0 renamed the entry)."""
     return [p for p in (os.path.join(start_menu(), t + ".lnk") for t in OLD_TITLES) if os.path.isfile(p)]

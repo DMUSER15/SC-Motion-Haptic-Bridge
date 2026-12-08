@@ -36,7 +36,8 @@ Before a file is replaced, the old copy goes to `~/sc_motion_update_backup/<old>
 - your SC Haptics effects (`effects.json`): `config/effects.json` in the release folder, `~/sc_haptics/effects.json`, `%USERPROFILE%\sc_haptics\effects.json`;
 - SimHub's own settings and profiles: the Motion tab (axes, intensity, smoothing, limits, crash protection), Motion haptics gains, ShakeIt effects, controllers and COM ports;
 - your certificate pair (`lm.crt`, `lm.key`) and D-BOX's files in the game prefix;
-- the locations the installer saved (`config.json`).
+- the locations the installer saved (`config.json`), your motion output choice (`motion_output.json`) and tap files;
+- YawVR GameLink's own settings and profiles (a profile you duplicated in GameLink keeps its rows; new plugin inputs do not reach it).
 
 **Changed only when the release changed them, and with the launcher's warning:**
 
@@ -45,6 +46,7 @@ Before a file is replaced, the old copy goes to `~/sc_motion_update_backup/<old>
 | the bridge, the capture server, its schema or the effects engine (`scripts/lm_simhub*.py`, `SC_Motion_Server.py`, `motion_desc.bin`, `sc_fx.py`) | nothing else; these are used at the next start |
 | SimHub's game definition (`config/simhub/Star Citizen.simdef`) | installs it into SimHub and registers it; your previous one is renamed to `Star Citizen.simdef.bak-<time>` (SimHub must be closed) |
 | the SC Haptics plugin source (`plugin/src/`) | rebuilds the plugin with `dotnet` and installs it; the previous DLL goes to `~/sc_haptics/backup` (SimHub must be closed) |
+| the YawVR GameLink plugin (`plugin/yawvr/`, or `plugin/src/Effects.cs` / `MiniJson.cs`), only when YawVR is installed | rebuilds the plugin and copies it into GameLink's `Gameplugins` folder (GameLink must be closed; if it runs, the update says so and leaves the plugin: run the installer's `apply` later). Only an updater that already knows this step runs it: coming from a version without it, the plugin is rebuilt on the next update or by `apply` |
 | the default effects (`plugin/effects.default.json`) | nothing; your `effects.json` stays as it is. Compare the two files if you want the new defaults |
 
 When the update would replace the game definition or the plugin while SimHub is running, the launcher asks you to close SimHub first.

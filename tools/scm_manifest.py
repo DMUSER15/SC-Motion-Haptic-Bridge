@@ -13,9 +13,11 @@ import hashlib, json, os
 # motion_desc.bin is the capture server's schema (tools/motion_schema.py); it sits next to it.
 # lm_simhub4(t).py is the bridge the launcher starts (it imports lm_simhub3.py and sc_fx.py);
 # lm_simhub3t.py stays for SC_BRIDGE_SCRIPT=~/lm_simhub3t.py (motion fields only).
+# scm_output.py (imported by the tee) + sc_output.py: which motion output is active (SimHub / YawVR).
 RUNTIME = ("sc_start.py", "SC_Motion_Server.py", "motion_desc.bin", "lm_simhub3.py", "lm_simhub3t.py",
            "lm_simhub4.py", "lm_simhub4t.py", "sc_fx.py",
            "sc_lmcert.py", "sc_certswap.py", "sc_haptics_install.py", "sc_motion_clean.py", "scm_errlog.py", "scm_taps.py",
+           "scm_output.py", "sc_output.py",
            "sclt.py", "sc_lt.desc.b64", "sc_lt.proto", "sc_lt_setup.py")
 # sclt.py + sc_lt.desc.b64 (+ its source sc_lt.proto): the game's local-telemetry reader. The bridge
 # (4.3.3) imports it from its own folder for ship names; the MFD add-ons find the descriptor there.

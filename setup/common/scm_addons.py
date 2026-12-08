@@ -140,6 +140,20 @@ def write_state(name, s):
     os.replace(tmp, path)
 
 
+def motion_tap_ports():
+    """{port: tap name} of the motion-output taps (taps.d/motion/, e.g. YawVR). An add-on must not take
+    one of these ports: add-on taps load first, so the motion output would be the one dropped (M1)."""
+    scripts = os.path.join(REPO, "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    try:
+        import scm_taps
+        taps, _notes = scm_taps.load()
+    except Exception:  # noqa: BLE001  (no taps folder / unreadable: nothing reserved)
+        return {}
+    return {t["port"]: t["name"] for t in taps if t.get("motion")}
+
+
 def installed():
     """{name: state} of every installed add-on."""
     out = {}
@@ -377,6 +391,7 @@ def check_package(root):
         if n != name:
             for t in s.get("taps", []):
                 others[t] = n
+    motion = motion_tap_ports()
     seen = []
     for t in taps:
         port = t.get("port") if isinstance(t, dict) else None
@@ -385,6 +400,9 @@ def check_package(root):
             raise Refused("addon.json: tap %r: %s" % (t.get("name") if isinstance(t, dict) else t, why))
         if port in others:
             raise Refused("tap port %d is already used by the installed add-on '%s'" % (port, others[port]))
+        if port in motion:
+            raise Refused("tap port %d is already used by the motion output '%s' (taps.d/motion/%s.json); "
+                          "move that output to another port first" % (port, motion[port], motion[port]))
         seen.append(port)
     if len(seen) > P.MAX_TAPS:
         raise Refused("addon.json: more than %d taps" % P.MAX_TAPS)

@@ -41,6 +41,11 @@ Together they cover the whole chain except SimHub's own motion output to the rig
 | simhub | active game | the game SimHub's log last started: PASS Star Citizen, WARN another game (SimHub then waits for that game's data), INFO no log yet | select Star Citizen in SimHub's game list |
 | simhub | SC Haptics plugin | built DLL = installed DLL | installer step 8 |
 | simhub | effects.json | valid JSON (the plugin keeps the last good one) | fix the JSON |
+| simhub | SimHub (INFO) | YawVR-only install: SimHub is not one of your motion outputs, so its rows are not checked | — |
+| yawvr | YawVR output (INFO) | which motion outputs you installed (SimHub, YawVR GameLink or both) | `apply --outputs …` |
+| yawvr | GameLink plugin | the built plugin is installed in GameLink's `Gameplugins` (install record `yawvr_plugin.json`, sha256 matches) | installer step yawvr-plugin (Linux 11, Windows 15), GameLink closed, .NET 8 SDK |
+| yawvr | YawVR tap | `taps.d/motion/yawvr.json` is a usable motion tap (port shown); WARN when it is still in the old `taps.d/` place | installer step yawvr-tap |
+| yawvr | active motion output | `motion_output.json` names an installed output (SimHub, YawVR or off) | `sc_output.py simhub\|yawvr\|off` |
 | motion | motion hardware | your installer choice (none / THANOS example / other); information only | `sc_motion_install.py motion-hw …` |
 | motion | THANOS COM port | THANOS choice only: simhub-thanos-linux `plan` reports `READY` (PASS); not ready = WARN; tool not installed = INFO | `python3 ~/simhub-thanos-linux/simhub_thanos.py plan` / `apply` |
 | motion | USB serial COM ports in SimHub's prefix | `other` or no choice: listed as INFO, never WARN or FAIL | — |

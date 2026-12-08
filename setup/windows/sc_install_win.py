@@ -2,9 +2,16 @@
 """sc_install_win.py - set up (or check) the Star Citizen -> SimHub motion pipeline on Windows.
 Normally started by Install-SCMotion.ps1, which checks Python first.
 
-  py -3 setup\\windows\\sc_install_win.py plan  [--rsi-launcher EXE] [--live-dir DIR] [--simhub-dir DIR] [--motion-hw HW]
+  py -3 setup\\windows\\sc_install_win.py plan  [--rsi-launcher EXE] [--live-dir DIR] [--simhub-dir DIR] [--motion-hw HW] [--outputs OUT]
   py -3 setup\\windows\\sc_install_win.py apply [same options] [--select]
   py -3 setup\\windows\\sc_install_win.py motion-hw none|thanos|other      save that choice only
+  py -3 setup\\windows\\sc_install_win.py outputs simhub|yawvr|both        save that choice only
+
+MOTION OUTPUTS (OUT; testing branch - YawVR is UNTESTED, docs/YAWVR.md):
+  simhub  SimHub, any motion platform it supports (what every install did before; the default)
+  yawvr   YawVR GameLink only (SimHub, its game definition and SC Haptics are not needed)
+  both    both installed; ONE is active at a time: py -3 %USERPROFILE%\\sc-motion\\sc_output.py simhub|yawvr|off
+apply asks once (Enter = the saved choice, else simhub); --select asks again.
 
 First the install locations are found and assigned (winlocate.py looks at the environment
 variables, the saved choice, Windows' installed-programs list and the usual folders on every
@@ -19,6 +26,9 @@ apply changes nothing until every dependency is DONE:
   D4 simhub        SimHub installed
   D5 descriptor    scripts\\motion_desc.bin in this repository (the capture server's schema,
                    written by hand in tools\\motion_schema.py; installed with the scripts)
+  D6 gamelink      only for yawvr / both: YawVR GameLink installed (Steam app 3376270), its
+                   folder holding YawGLAPI.dll. env SC_GAMELINK_DIR overrides
+  D4 simhub is not needed (DONE) for yawvr only.
   D7 dotnet-sdk    a .NET SDK (builds the SC Haptics plugin, step 9); a dotnet.exe without an SDK
                    (e.g. from SimHub's .NET runtime) does not count. DONE without one when the
                    plugin is already installed
@@ -43,7 +53,10 @@ sc_verify_win.py use them), then runs the steps:
                     closed. Afterwards select "Star Citizen" in SimHub's game list once.
    9 plugin         SCHaptics.dll in the SimHub folder (built with dotnet, or copied from Linux)
   10 effects        %USERPROFILE%\\sc_haptics\\effects.json (+ effects.default.json)
-  11 shortcut       Start menu entry "Start StarCitizen - Motion Enabled" (the launcher checks
+  11 shortcut       0.3.1: the terminal launcher %USERPROFILE%\\sc-motion\\Start-SCMotion.cmd; the old Start menu
+                    entry "Start StarCitizen - Motion Enabled" is only made when this copy has no control
+                    window (gui\\), and moved out of the Start menu once the control window entry (step 13)
+                    exists: one entry, so two launchers never fight over the bridge (the launcher checks
                     for updates of this repository folder, saved with the locations)
   12 motion-hw      OPTIONAL motion hardware choice, never a dependency (any platform SimHub
                     supports works; connect it in SimHub as usual): none (default) / thanos
@@ -57,6 +70,12 @@ sc_verify_win.py use them), then runs the steps:
                     entry "Uninstall Motion Bridge Control": both run %USERPROFILE%\\sc-motion\\sc_uninstall_win.py
                     (asks first; puts D-BOX's certificate files back, removes the plugin, the game
                     definition, the Start menu entries and the program files)
+  15 yawvr-plugin  yawvr / both: plugin\\yawvr built with dotnet against GameLink's YawGLAPI.dll,
+                    copied into GameLink's Gameplugins folder (GameLink closed)
+  16 yawvr-tap     yawvr / both: %APPDATA%\\sc-motion\\taps.d\\motion\\yawvr.json (UDP 61705, motion tap);
+                    without YawVR an old tap file is renamed aside
+  17 motion-output the active motion output (motion_output.json) is an installed one
+  Steps 8, 9 and 10 are skipped (INFO) when SimHub is not chosen. 16 and 17 wait for a failed 15.
 Then: py -3 %USERPROFILE%\\sc-motion\\sc_verify_win.py
 A failed step does not stop the others: only the steps that need it are SKIPPED (and say which
 step they wait for); the end lists every step that is NOT DONE. With SCM_EVENTS=1 every row and
@@ -79,6 +98,8 @@ import winproc  # noqa: E402
 import winlocate as WL  # noqa: E402
 import scm_motion_hw as MH  # noqa: E402
 import scm_simdef as SD  # noqa: E402
+import scm_yawvr as YV  # noqa: E402
+O = YV.O  # scripts/scm_output.py
 
 IS_WIN = os.name == "nt"
 H = os.path.expanduser("~")
@@ -88,6 +109,8 @@ PF86 = os.environ.get("ProgramFiles(x86)", os.path.join(DRIVE, "Program Files (x
 # assigned by resolve() before any step runs
 RSI = LIVE = SIMHUB_DIR = None
 MOTION_HW = None  # None = not chosen yet
+OUTPUTS = ["simhub"]  # installed motion outputs (scm_output.py)
+GL = (None,) * 4 + ("",)  # scm_yawvr.find_gamelink() result
 LOC = {}
 INSTALL = os.environ.get("SC_SCM_INSTALL_DIR", os.path.join(H, "sc-motion"))
 CRT, KEY = os.path.join(H, "lm.crt"), os.path.join(H, "lm.key")
@@ -105,7 +128,7 @@ DBOX_URL = "https://www.d-box.com/en/software-downloads"
 SIMHUB_URL = "https://www.simhubdash.com"
 CLOSE_SIMHUB = {"action": "close", "program": "simhub", "label": "Close SimHub"}
 # steps that need another step (apply: a failed step SKIPs only these; IN-1 / YG-2)
-NEEDS = {2: (1,), 7: (4, 5, 6), 11: (6,), 13: (6,), 14: (6,)}
+NEEDS = {2: (1,), 7: (4, 5, 6), 11: (6,), 13: (6,), 14: (6,), 16: (15,), 17: (15, 16)}
 
 
 def dotnet():
@@ -309,6 +332,8 @@ def s_footprint():
 
 
 def s_simhub():
+    if "simhub" not in OUTPUTS:
+        return "DONE", "not needed (motion outputs: YawVR only)"
     path, how, cands, problem = LOC["simhub_dir"]
     if not path:
         return "BLOCKED", C.hint(problem + ("" if cands else " (install SimHub, or use --simhub-dir)"),
@@ -324,6 +349,8 @@ def simdef_place():
 
 
 def s_simdef():
+    if "simhub" not in OUTPUTS:
+        return "INFO", "skipped: SimHub not chosen (the bridge uses the repository's copy)"
     if not SIMHUB_DIR or not os.path.isdir(SIMHUB_DIR):
         return "BLOCKED", "needs D4"
     st, det = SD.state(simdef_place())
@@ -333,6 +360,8 @@ def s_simdef():
 
 
 def s_plugin():
+    if "simhub" not in OUTPUTS:
+        return "INFO", "skipped: SimHub not chosen (no shaker effects)"
     dst = os.path.join(SIMHUB_DIR, "SCHaptics.dll")
     if os.path.isfile(dst):
         return "DONE", "SCHaptics.dll installed"
@@ -380,6 +409,7 @@ def s_dotnet():
 
 
 def s_effects():
+    # also used by the YawVR plugin's vibration (it reads the same effects.json)
     cfg = os.path.join(HAPTICS, "effects.json")
     if os.path.isfile(cfg):
         ok, det = C.json_ok(cfg)
@@ -398,19 +428,39 @@ def a_effects():
     return True, "written (%s)" % ("your tuned config/effects.json" if os.path.isfile(tuned) else "defaults")
 
 
+def has_control_window():
+    return os.path.isfile(os.path.join(REPO, "gui", "sc_control.py"))
+
+
 def s_shortcut():
     if not IS_WIN:
         return "INFO", "Windows only"
+    if has_control_window():
+        if not os.path.isfile(CMD):
+            return "TODO", "write the terminal launcher %s" % CMD
+        if os.path.isfile(LNK):
+            return "TODO", ("move the old Start menu entry %s out (the control window, step 13, is the Start menu "
+                            "entry; done once that entry exists)" % LNK)
+        return "DONE", "terminal launcher %s (no Start menu entry: the control window is the one entry)" % CMD
     if os.path.isfile(LNK) and os.path.isfile(CMD):
         return "DONE", LNK
     return "TODO", "create %s" % LNK
 
 
-def a_shortcut():
-    # the Start menu folder is missing on a fresh profile (found by the clean-PC CI run, 2026-12-01)
-    os.makedirs(os.path.dirname(LNK), exist_ok=True)
+def write_cmd():
     with open(CMD, "w") as f:
         f.write('@echo off\r\nset SC_START_HOLD=1\r\n"%s" "%%~dp0sc_start_win.py" %%*\r\n' % sys.executable)
+
+
+def a_shortcut():
+    write_cmd()
+    if has_control_window():
+        import winshortcut
+        changed, text = winshortcut.remove_legacy_entry(INSTALL, REPO)
+        # before step 13 has made the control window entry the old one stays; step 13 moves it then
+        return True, text
+    # the Start menu folder is missing on a fresh profile (found by the clean-PC CI run, 2026-12-01)
+    os.makedirs(os.path.dirname(LNK), exist_ok=True)
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s'); $s.TargetPath='%s'; "
           "$s.WorkingDirectory='%s'; $s.Description='Star Citizen motion pipeline, SimHub, then the RSI Launcher'; "
           "$s.Save()" % (LNK.replace("'", "''"), CMD.replace("'", "''"), INSTALL.replace("'", "''")))
@@ -448,6 +498,10 @@ def a_control():
             return False, "pip could not install PySide6 (see above); the terminal launcher still works. Later: " + PYSIDE
     changed, text = winshortcut.ensure_control_entry(INSTALL, REPO, sys.executable)
     st, det = winshortcut.state(INSTALL, REPO, sys.executable)
+    if st == "DONE":
+        moved, mtext = winshortcut.remove_legacy_entry(INSTALL, REPO)
+        if moved:
+            print("      " + mtext)
     return st == "DONE", text if changed else det
 
 
@@ -468,6 +522,8 @@ def a_uninstall():
 
 
 def s_motion():
+    if "simhub" not in OUTPUTS:
+        return "INFO", "SimHub not chosen: the YawVR simulator is set up in GameLink"
     if MOTION_HW is None:
         return "INFO", "optional, not chosen: apply asks once; or: py -3 setup\\windows\\sc_install_win.py motion-hw none|thanos|other"
     if MOTION_HW == "none":
@@ -493,12 +549,28 @@ def a_files():
     return True, "copied %d files" % n
 
 
+def s_gamelink():
+    if "yawvr" not in OUTPUTS:
+        return "DONE", "not needed (YawVR not chosen)"
+    gl, api, how, _cands, problem = GL
+    if not gl:
+        return "BLOCKED", problem
+    return "DONE", "%s (%s; API in %s)" % (gl, how, os.path.relpath(api, gl) if api != gl else ".")
+
+
+def s_yawplugin():
+    if "yawvr" not in OUTPUTS:
+        return "INFO", "not chosen"
+    return YV.plugin_state(GL[0], GL[1], scan=winproc.scan)
+
+
 DEPS = [
     ("D1", "prereqs", s_prereqs),
     ("D2", "star-citizen", s_launcher),
     ("D3", "dbox", s_dbox),
     ("D4", "simhub", s_simhub),
     ("D5", "descriptor", s_desc),
+    ("D6", "gamelink", s_gamelink),
     ("D7", "dotnet-sdk", s_dotnet),
 ]
 STEPS = [
@@ -516,16 +588,24 @@ STEPS = [
     (12, "motion-hw", s_motion, None),
     (13, "control-window", s_control, a_control),
     (14, "uninstall", s_uninstall, a_uninstall),
+    (15, "yawvr-plugin", s_yawplugin, lambda: YV.install_plugin(GL[0], GL[1])),
+    (16, "yawvr-tap", lambda: YV.tap_state("yawvr" in OUTPUTS),
+     lambda: YV.write_tap() if "yawvr" in OUTPUTS else YV.remove_tap()),
+    (17, "motion-output", lambda: YV.output_state(OUTPUTS), lambda: YV.fix_output(OUTPUTS)),
 ]
 
 
-def resolve(opts, menu=False, force=False):
-    """Assign RSI / LIVE / SIMHUB_DIR (module globals) for the steps."""
-    global RSI, LIVE, SIMHUB_DIR, MOTION_HW
-    MOTION_HW = getattr(opts, "motion_hw", None) or MH.saved(WL.load())
+def resolve(opts, menu=False, force=False, outputs=None):
+    """Assign RSI / LIVE / SIMHUB_DIR / OUTPUTS / GL (module globals) for the steps."""
+    global RSI, LIVE, SIMHUB_DIR, MOTION_HW, OUTPUTS, GL
+    cfg = WL.load()
+    MOTION_HW = getattr(opts, "motion_hw", None) or MH.saved(cfg)
+    choice = outputs or getattr(opts, "outputs", None)
+    OUTPUTS = O.choice_outputs(choice) if choice else O.installed(cfg)
+    GL = YV.find_gamelink(cfg.get("gamelink_dir")) if "yawvr" in OUTPUTS else (None,) * 4 + ("",)
     for kind in ("rsi_launcher", "live_dir", "simhub_dir"):
-        LOC[kind] = WL.choose(kind, getattr(opts, kind, None), menu=menu and kind != "live_dir",
-                              force_menu=force and kind != "live_dir")
+        ask = menu and kind != "live_dir" and (kind != "simhub_dir" or "simhub" in OUTPUTS)  # no SimHub menu for YawVR only
+        LOC[kind] = WL.choose(kind, getattr(opts, kind, None), menu=ask, force_menu=force and ask)
     RSI, LIVE, SIMHUB_DIR = LOC["rsi_launcher"][0], LOC["live_dir"][0], LOC["simhub_dir"][0]
     if SIMHUB_DIR is None:
         SIMHUB_DIR = os.path.join(PF86, "SimHub")  # only for messages; D4 is BLOCKED
@@ -554,6 +634,8 @@ def show_locations():
 
 def show_plan():
     print("sc_install_win plan (read-only)  repo %s" % REPO)
+    print("Motion outputs: %s%s" % (", ".join(O.NAMES[o] for o in OUTPUTS),
+                                   "  (YawVR: UNTESTED testing branch, docs/YAWVR.md)" if "yawvr" in OUTPUTS else ""))
     print()
     show_locations()
     print("Dependencies (must all be DONE before apply changes anything):")
@@ -596,7 +678,8 @@ def do_apply(opts):
         C.event("refused", why="control", detail=text)
         C.event("result", code=2)
         return 2
-    resolve(opts, menu=True, force=opts.select)
+    out_choice, out_how = YV.choose_outputs(opts.outputs, WL.load(), menu=True, force_menu=opts.select)
+    resolve(opts, menu=True, force=opts.select, outputs=out_choice)
     bad = [(n, name, check(chk)) for n, name, chk in DEPS]
     bad = [x for x in bad if x[2][0] != "DONE"]
     if bad:
@@ -611,12 +694,18 @@ def do_apply(opts):
     MOTION_HW, hw_how = MH.choose(opts.motion_hw, WL.load(), menu=True, force_menu=opts.select)
     vals = {k: v for k, v in (("rsi_launcher", RSI), ("live_dir", LIVE), ("simhub_dir", SIMHUB_DIR)) if v}
     vals[MH.KEY] = MOTION_HW
+    vals[O.INSTALLED_KEY] = OUTPUTS
+    if GL[0]:
+        vals["gamelink_dir"] = GL[0]
     vals["repo"] = REPO  # the launcher's update check updates this folder
     WL.save(vals)
     print("Locations assigned (saved in %s):" % WL.CONFIG)
     print("  RSI Launcher: %s\n  Game build:   %s\n  SimHub:       %s" % (
         RSI, ("%s %s" % (WL.channel_of(LIVE), LIVE)) if LIVE else "(none found yet; not needed for the setup)", SIMHUB_DIR))
     print("  Motion hardware: %s (%s; optional)" % (MH.SHORT[MOTION_HW], hw_how))
+    print("  Motion outputs:  %s (%s)" % (", ".join(O.NAMES[o] for o in OUTPUTS), out_how))
+    if GL[0]:
+        print("  YawVR GameLink:  %s" % GL[0])
     C.apply_steps(STEPS, check, lambda act: act(), NEEDS)
     print()
     resolve(opts)
@@ -634,8 +723,21 @@ def main(argv):
     ap.add_argument("--simhub-dir", dest="simhub_dir")
     ap.add_argument("--select", action="store_true")
     ap.add_argument("--motion-hw", dest="motion_hw")
+    ap.add_argument("--outputs")
     ap.add_argument("value", nargs="?")
     a, extra = ap.parse_known_args(argv[1:])
+    if a.cmd == "outputs":
+        if a.value not in O.CHOICES or extra or a.select or a.motion_hw or a.outputs:
+            print(__doc__)
+            return 1
+        old = O.saved_choice(WL.load())
+        WL.save({O.INSTALLED_KEY: O.choice_outputs(a.value)})
+        print("Motion outputs: %s (was %s), saved in %s\nNext: py -3 setup\\windows\\sc_install_win.py apply"
+              % (a.value, old or "not chosen (simhub)", WL.CONFIG))
+        return 0
+    if a.outputs is not None and a.outputs not in O.CHOICES:
+        print(__doc__)
+        return 1
     if a.cmd == "motion-hw":
         if not MH.valid(a.value) or extra or a.select or a.motion_hw:
             print(__doc__)

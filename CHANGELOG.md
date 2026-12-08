@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.3.1
+
+> **PLATFORM MOVEMENT VALUES HAVE CHANGED** (the bridge, the tee and the motion-output settings changed): the update
+> asks for a typed YES. Quit Star Citizen first; first run with nobody in the rig.
+
+### Fix: motion could stop for good after a quantum jump (bridge 4.4.2)
+- A huge ship velocity (a "no value" marker) could overflow a SimHub packet field and end the bridge; motion stayed
+  off until the next start while the shakers kept working. Packet values are now kept in range, and a single bad
+  output step is skipped (one line in bridge.log) instead of stopping the bridge.
+- The heading (YawDegrees) no longer drifts while the bridge holds an old frame during a telemetry glitch.
+- Existed since 0.2.0; tested live with several quantum jumps.
+
+### Install YawVR GameLink (early alpha)
+- Motion Bridge Control → Motion output → **Install YawVR GameLink**. A dialog shows the **early-alpha warning**, the
+  **outstanding issues** (also in docs/YAWVR.md → Known issues) and what the install does; **Install** works only
+  after you tick that you have read them. GameLink must be closed. SimHub keeps motion until you change the routing;
+  then press **Restart motion** once.
+- GameLink plugin **0.4.0-alpha**: the single profile is the default, multiple profiles per vehicle class stay an
+  untested opt-in (typed YES), test report on the card (see 0.3.1-alpha.yawvr.4 below). With plugin 0.3.x installed
+  the button reads **Update YawVR GameLink plugin**.
+
+### Routing: motion or haptics per program
+- The Motion output card chooses for each program: **SimHub** motion + shakers / shakers only / off, **YawVR
+  GameLink** motion + vibration / vibration only / off. Quick buttons **SimHub**, **GameLink**, **Off**; two
+  drop-downs and **Apply** for the rest (for example SimHub moves the rig and GameLink only vibrates).
+- **Motion goes to one program at a time**: choosing Motion for one moves the other to its shakers / vibration.
+  Haptics can be on for both.
+- A program whose motion turns on waits 1.0 s (hand-over); one that turns off stops at once; one that does not change
+  is never interrupted. The MFD gets telemetry in every mode.
+- Command line: `sc_output.py set simhub=motion yawvr=haptics`, `sc_output.py set yawvr=motion`, and the old
+  `simhub | yawvr | off | toggle`. The verifier shows a **motion routing** row; Collect logs writes the routing.
+- Older versions read the same file (`active` = the program with motion).
+
+### Also from the YawVR testing line
+- Everything in 0.3.1-alpha.yawvr.4 below, now on top of 0.3.0's setup program fixes (setup waits for the window,
+  Remove MFD, uninstall removes add-ons).
+
+## 0.3.1-alpha.yawvr.4 (testing branch `yawvr-testing`, no release)
+
+> **Not tested on a YawVR simulator yet.** Everything below was checked in an emulated GameLink (a stand-in host that
+> loads the plugin like GameLink and feeds it test frames for every vehicle class), not on a seat. Emulator first,
+> then nobody in the seat, E-stop within reach.
+
+Everything in 0.3.0 (below: setup program, Motion Bridge Control, uninstaller, connector 1.0.0.20036 support), plus
+the YawVR GameLink output.
+
+### One GameLink profile by default; multiple profiles only as an opt-in
+- GameLink plugin **0.3.0-untested**: the plain inputs (YawRate, PitchRate, RollRate, YawDelta, Heading, Surge, Sway,
+  Heave) carry the motion for every vehicle, as in yawvr.1–3, and GameLink's default profile is that single profile
+  again. Every class input (`Small_…` to `Ship3_…`) is 0. The input **Class** shows the vehicle's class
+  (1 Small, 2 Medium, 3 Large, 4 Gravlev, 5 Ground, 6 On Foot, 7–9 own ships) so you can check it in the Input Monitor.
+- **Multiple profiles (one set of rows per vehicle class) are an untested opt-in**: Motion Bridge Control → Motion
+  output card → **Use multiple profiles…**. It warns first and needs a typed `YES`: **rows made for one class may not
+  suit another and can give unexpected motion that may be quite intense.** Then only the class inputs carry motion
+  and the plain inputs are 0, so one profile never moves the seat twice. A starting per-class profile is written to
+  `sc-motion-profiles/gamelink/`, or make one from your own (Motion profiles → Create GameLink profile).
+- **Back to a single profile** on the same card rolls back at any time (the plugin follows within a second, with a
+  0.5 s fade); the single profile is written for GameLink's import. Command line:
+  `python3 setup/common/scm_yawvr.py profiles status|single|multiple`.
+- A profile made for the class inputs (plugin 0.2.x) keeps the seat still until you opt in: opt in, or reset the
+  profile to the default.
+
+### Test report
+- Motion output card → **YawVR test report…**: twelve checks (plugin loads, Connected / Active, directions,
+  vibration, yaw, the Class input, multiple profiles, fades, own-ship slot, back to a single profile, GameLink
+  stability, output switch), each *worked / did not work / not tried* with a note. It writes a zip with your
+  answers, the YawVR files, GameLink's logs and a Collect-logs zip, and opens the GitHub issue page: drag the zip in.
+  Nothing is sent by the program. Without the window: `python3 setup/common/scm_yawvr_report.py`.
+
+### Also
+- Verifier `--last-session` with D-BOX connector 1.0.0.20036 no longer says FAIL for a session that worked; an old
+  error line in the connector's log is shown as old; new row "game started its D-BOX side".
+- **Windows installer steps renumbered:** step 14 is the uninstaller entry (as 0.3.0); the YawVR steps are now 15–17.
+
 ## 0.3.0
 
 0.2.3-alpha was never released on its own: its changes are part of this version, together with the new setup program. Includes the certificate repair of 0.2.2-alpha.1. **The platform movement values change** (installer.8): SimHub now gets a yaw heading (below). The version has no "-alpha" any more.
@@ -82,6 +156,85 @@
 
 ### Terminal launcher: a refused start is a notice
 - When the control window (or another launcher) already runs the motion pipeline, the terminal launcher says "NOT STARTED" and why, without the "Unexpected error" box, an error log or a misleading "bridge and capture server stopped" line.
+
+### Capture server guard
+- With Star Citizen running and a capture server already up, **Start / Restart motion** no longer stop it: the bridge card asks **Keep capture server** (only the bridge and add-ons start again; the game stays connected) or **Restart everything…**. The game does not reconnect to a new capture server, so a restart there meant no motion until the game was restarted. **Stop motion** and closing the window while the game runs say so before they stop anything (closing defaults to No). An update check that cannot reach GitHub is a note in the window, no longer an error-log entry. The terminal launcher asks the same (`[k]eep / [r]estart / [q]uit`; no terminal: keep; `SC_START_CAPTURE_WITH_GAME`).
+
+### One control window at a time; motion kept on failures
+- Opening the control window a second time used to stop the first window's bridge and capture server as "leftovers"; the first window then reported "The bridge stopped during play" and the game lost its motion connection (found by a Windows tester). Now the window and the terminal launcher run the pipeline one at a time (`lm_capture/launch/pipeline.lock`): a second window does not open and brings the open one to the front, and the terminal launcher refuses while the window runs (and the other way round). If something else stops the window's bridge (`sc_start.py stop`), the window says which program stopped it instead of reporting a crash.
+- A bridge start or restart that fails while Star Citizen runs now stops only the bridge and the add-ons; the capture server the game is connected to keeps running.
+- Terminal launcher (Linux): after **[k]eep** the capture server, the launcher stopped the bridge about 5 s later with an error (the kept server was not watched correctly). Fixed.
+- Terminal launcher (Windows): now asks the same keep / restart / quit question when Star Citizen is running and a capture server is up (it always restarted it).
+- No more "note: the bridge is not answering (not running)" right after the start: the window gives a bridge that has just started a few seconds to answer before the RSI Launcher note.
+
+### Collect logs
+- **Collect logs** on the Logs card copies every log (bridge, capture server, add-ons, SimHub, error logs, verifier reports, the game's `LiveMotionConnector.log` and `Game.log`) and a status summary into `logs/` in the bridge folder, as a folder and a `.zip` to attach to a bug report, and opens the folder. Certificates and keys are never collected; the files can contain your user name and game handle.
+
+### Bridge 4.3.3 / 4.3.4: the ship name when no enter-vehicle event came
+- Spawning straight into a seat (Arena Commander) or starting the bridge after sitting down sends no enter-vehicle event, so the bridge sent `SC_UnknownVehicle` (SimHub picked its default profile) until you left the seat and sat down again. The bridge now takes the ship id from the game's local telemetry (`vehicle.state.class_name`, when it is readable) as soon as you are seated, records it like an enter-vehicle event (vehicles file, size / kind from the next vehicle frame) and keeps it until you leave the seat. Read in its own thread with `scripts/sclt.py`; never delays motion output. `LM_LT=0` turns it off. No motion values change.
+- 4.3.4: the bridge log says when the game's local-telemetry stream opens and when an open stream is lost, and once when it cannot connect yet (game not started, or local telemetry off); retries are not logged.
+
+### Local telemetry (Linux)
+- The game card shows the game's local-telemetry switches (sc-launch.sh line for 4.10.3, user.cfg line for 5.0), and while the game runs whether port 2942 is open. A **Local telemetry** tick box keeps both switches in place (put back before every launcher start after a LUG-Helper update; dated backups, `bash -n` check) or removes them. Terminal: `scripts/sc_lt_setup.py status|on|off|check`; the launcher prints the same checks before the RSI Launcher starts.
+- `scripts/sclt.py`: reads the stream with field names (our own schema `scripts/sc_lt.proto`), `probe | watch | decode | fields`.
+- The local-telemetry switch in `user.cfg` now goes into the file the game already has, in any letter case (`USER.cfg` or `user.cfg`: two different files on Linux, and Wine may load either). Before, a second `user.cfg` could be written next to an existing `USER.cfg`.
+
+### YawVR testers
+- The YawVR output is tested separately on the `yawvr-testing` branch and is not part of this release. When you come from a YawVR testing version (0.2.2-alpha.yawvr.1 / .2), its tap file `taps.d/yawvr.json` is moved to `taps.d/motion/` before every bridge start and by every update and rollback, so this version never sends it motion next to SimHub (a second copy is renamed, never deleted).
+
+## 0.2.3-alpha.yawvr.3 (testing branch `yawvr-testing`, no release)
+
+> **Not tested on a YawVR simulator yet.** Checked in YawVR GameLink on a clean Windows 11 PC (virtual machine) without a seat: the plugin loads, GameLink lists "Star Citizen (SC Motion Bridge)", and simulated Star Citizen telemetry moves the inputs in GameLink's Input Monitor in the expected directions. The first-run rules of 0.2.3-alpha.yawvr.1 still apply ([docs/YAWVR.md](docs/YAWVR.md)).
+
+### GameLink starts again with the plugin installed (Windows tester)
+- With yawvr.2's plugin in `Gameplugins`, YawVR GameLink closed itself right after starting (Windows log: "The input string '0.1.0' was not in a correct format", in GameLink's plugin manager). GameLink reads a plugin's version as a decimal number, so a version with two dots stops it. The plugin now gives GameLink `0.1`, like YawVR's own plugins; our own label is `0.1.1-untested`.
+- To update: close GameLink, update this folder, then run the installer's `apply` again with the same `--outputs` (step 14 rebuilds the plugin). If you moved `ScMotionYawVR.dll` out of `Gameplugins` to get GameLink running, you can leave it out: `apply` puts the new one there.
+- Reverse an axis if it moves the wrong way on your seat: **Inverse** on that line of the profile in GameLink's Motion & Vibration tab.
+- **Known GameLink hiccup:** GameLink may now and then show "Main Dispatcher unhandled exception! log: crashlog.txt" while its window opens. Close it and start GameLink again. On the test PC it happened once in 33 starts with the plugin (0 in 33 without); the error is in GameLink's own plugin loading. If it happens often, please attach GameLink's `crashlog.txt` to an issue.
+
+### Control window
+- After another program stops part of the motion pipeline, the window stops its own bridge and add-ons too and says which program stopped them (same as the coming 0.2.3-alpha).
+
+## 0.2.3-alpha.yawvr.2 (testing branch `yawvr-testing`, UNTESTED, no release)
+
+> **Not tested on a YawVR simulator or the YawVR Emulator yet.** The same first-run rules as 0.2.3-alpha.yawvr.1 apply (below; [docs/YAWVR.md](docs/YAWVR.md)).
+
+### YawVR GameLink plugin builds again (Windows tester)
+- The installer's step 14 (yawvr-plugin) stopped with "dotnet build failed" on a real PC, so steps 15 (tap) and 16 (motion output) never ran. The plugin used `ConfigValidator.PortRange`, which is in YawVR's source code on GitHub but not in the `YawGLAPI.dll` that comes with Steam GameLink. The plugin now has its own port check. Checked by building against the Steam `YawGLAPI.dll`: 0 errors, 0 warnings.
+- If you changed `plugin\yawvr\src\StarCitizenPlugin.cs` by hand to get past this, put it back before updating: `git checkout -- plugin\yawvr\src\StarCitizenPlugin.cs`. Then run the installer's `apply` again (same `--outputs` as before).
+
+### Fixes from the coming 0.2.3-alpha
+- One control window at a time; the terminal launcher and the window no longer stop each other's motion; motion kept when a bridge restart fails while the game runs; Linux terminal launcher **[k]eep** no longer stops the bridge after 5 s; the Windows terminal launcher asks keep / restart / quit too; no false "bridge is not answering" at start-up; **Collect logs** on the Logs card. Details in the 0.2.3-alpha section below.
+- Control-window update of a git clone: a changed `config/effects.json` no longer blocks the update; your copy is kept. This works from the update after the one that installs it.
+
+## 0.2.3-alpha.yawvr.1 (testing branch `yawvr-testing`, UNTESTED, no release)
+
+> **Not tested on a YawVR simulator or the YawVR Emulator.** Tested on Linux with stand-ins only. **Motion path changed** (the tee decides which output gets motion): first run with nobody in the rig and motion power off, then nobody in the rig with power on, then a person. Read [docs/YAWVR.md](docs/YAWVR.md).
+
+Everything in 0.2.3-alpha (below), plus the YawVR output. This testing version counts as newer than 0.2.3-alpha, so the update check does not offer the 0.2.3-alpha release over it.
+
+### YawVR GameLink output (new, UNTESTED)
+- `plugin/yawvr`: a YawVR GameLink plugin. It gets the telemetry from the bridge on add-on tap port UDP 61705, so the bridge needs no new port. It uses the bridge's motion rules (signs, landed gate, seat gate, stale ramp, glitch hold) and the SC Haptics effects (same `effects.json`) for vibration. The default profile has Yaw switched off.
+- Installers: new choice **motion outputs** `simhub` (default, as before) / `yawvr` / `both` (`--outputs`, or the `outputs` command). With `yawvr` the installers:
+  - find GameLink (Steam app 3376270, or `SC_GAMELINK_DIR`)
+  - build and install the plugin
+  - write the tap file `taps.d/motion/yawvr.json`
+  - skip SimHub, its game definition and SC Haptics when SimHub is not chosen
+- Verifiers: a YawVR section (plugin file against the install record, tap file and its location, active output) when YawVR is installed.
+
+### One motion output at a time
+- The tee sends motion either to the bridge (SimHub) or to the YawVR tap, never both. The choice lives in `motion_output.json`. Without that file and without YawVR, behaviour is exactly as before.
+- Switch while running: `sc_output.py simhub|yawvr|off|toggle`, or the control window's new **Motion output** card (shown only when YawVR is installed). After a switch, neither output gets motion for 1.0 s (hand-over), then the new one fades in. The shakers and the MFD always get telemetry.
+- Launchers: show the installed and active outputs. They don't start SimHub when it isn't an output, and they use the repository's game definition when SimHub's copy is missing.
+- Launcher self-test (terminal launchers and the control window) tests the **active** output's path: SimHub active → the bridge's packets on UDP 30777, as before; YawVR active → the tee's byte-for-byte copy on the YawVR tap port (only while GameLink's plugin is not listening yet, so the test frames reach no simulator); off → skipped.
+
+### Going back to an older version stays safe
+- Motion taps live in `taps.d/motion/`. Versions without the YawVR output (0.2.3-alpha and older) read only `taps.d/*.json` and do not know `"motion"`, so a YawVR tap there would get motion next to SimHub after going back. In the subfolder they never see it.
+- The YawVR testing tags (0.2.2-alpha.yawvr.1 / .2) wrote `taps.d/yawvr.json`. It still works, and it is moved to `taps.d/motion/` before every bridge start, by every update and rollback, and by the installer's `apply` (a second copy is renamed, never deleted).
+
+## 0.2.3-alpha
+
+Includes the certificate repair of 0.2.2-alpha.1. The motion values do not change; the bridge (4.3.3 / 4.3.4) only finds the ship name in more cases.
 
 ### Capture server guard
 - With Star Citizen running and a capture server already up, **Start / Restart motion** no longer stop it: the bridge card asks **Keep capture server** (only the bridge and add-ons start again; the game stays connected) or **Restart everything…**. The game does not reconnect to a new capture server, so a restart there meant no motion until the game was restarted. **Stop motion** and closing the window while the game runs say so before they stop anything (closing defaults to No). An update check that cannot reach GitHub is a note in the window, no longer an error-log entry. The terminal launcher asks the same (`[k]eep / [r]estart / [q]uit`; no terminal: keep; `SC_START_CAPTURE_WITH_GAME`).

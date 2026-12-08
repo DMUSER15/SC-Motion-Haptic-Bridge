@@ -36,6 +36,13 @@ Order:
      answers with packets of the size and signature in SimHub's game definition (91 bytes for
      the 9-field layout, 121 for the 18-field Motion-haptics layout) and zero motion.
      SimHub is not running at that moment, so nothing can reach the rig.
+     Testing branch: the self-test follows the ACTIVE motion output (output_selftest). YawVR active:
+     listen on its tap port instead (only while GameLink's plugin does not hold it), send zero
+     frames, check the tee's byte-for-byte copy; off: skipped.
+  0b. Motion outputs (testing branch; YawVR is UNTESTED, docs/YAWVR.md): which are installed
+     (SimHub, YawVR GameLink or both) and which one is active (scm_output.py; switch with
+     sc_output.py). Without SimHub as an output, steps 6 and 6b are skipped and the bridge uses
+     the repository's copy of the game definition if SimHub's is missing.
   6. Start SimHub in its own prefix, unless it is already running (never a second instance).
      Warn (not stop) if the SC Haptics plugin DLL is not installed in SimHub.
   6b. Warn (not stop) if SimHub's log says its active game is not Star Citizen: SimHub then
@@ -235,6 +242,54 @@ def bridge_layout():
     return (struct.Struct(sd["fmt"]), sd["tele_sig"],
             "%s: %d fields, %d bytes, signature 0x%08X%s" % (path, len(sd["fields"]), struct.calcsize(sd["fmt"]), sd["tele_sig"],
                                                            ("; " + note) if note else ""))
+
+
+def _output_module():
+    """scripts/scm_output.py next to this launcher, or None (an older install)."""
+    try:
+        d = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        import scm_output
+        return scm_output
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def motion_outputs():
+    """-> (installed outputs, active output, text). Without SimHub as an output, LM_SIMDEF is set
+    to the repository's game definition when SimHub's registered copy cannot be found."""
+    O = _output_module()
+    if O is None:
+        return ["simhub"], "simhub", "motion output: SimHub"
+    inst = O.installed()
+    act, why = O.read_active(default=inst[0])
+    if "simhub" not in inst and not os.environ.get("LM_SIMDEF"):
+        repo_simdef = os.path.join(REPO_DIR or "", "config", "simhub", "Star Citizen.simdef")
+        found = None
+        try:
+            d = os.path.dirname(os.path.realpath(BRIDGE_SCRIPT))
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            import lm_simhub4
+            found = lm_simhub4.find_simdef()[0]
+        except Exception:  # noqa: BLE001
+            found = None
+        if (not found or not os.path.isfile(found)) and os.path.isfile(repo_simdef):
+            os.environ["LM_SIMDEF"] = repo_simdef
+    text = "motion outputs installed: %s; active now: %s" % (
+        ", ".join(O.NAMES[o] for o in inst), O.NAMES[act])
+    if len(inst) > 1:
+        if hasattr(O, "read_routes"):          # 0.3.1 routing matrix
+            routes = O.read_routes(default=inst[0])[0]
+            text += "; routing: %s" % O.routes_text(routes, inst)
+        text += " (switch: sc_output.py simhub | yawvr | both | off, or set simhub=... yawvr=...)"
+    return inst, act, text
+
+
+YAWVR_NOTE = ("YawVR (UNTESTED testing plugin, docs/YAWVR.md): start YawVR GameLink yourself, choose "
+              "\"Star Citizen (SC Motion Bridge)\" and press Start Plugin. E-stop within reach; first run with "
+              "nobody in the seat.")
 
 
 def simhub_active_game(log=None):
@@ -645,6 +700,79 @@ def selftest(expect_zero):
         len(got), ", motion values all zero" if expect_zero else "")
 
 
+def motion_tap_port(name):
+    """UDP port of the loaded motion tap `name` (scm_taps.py), or None."""
+    try:
+        d = os.path.dirname(os.path.realpath(os.path.abspath(__file__)))
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        import scm_taps
+        taps, _notes = scm_taps.load()
+    except Exception:  # noqa: BLE001
+        return None
+    for t in taps:
+        if t["name"] == name and t.get("motion"):
+            return t["port"]
+    return None
+
+
+def selftest_tap(name, port):
+    """Listen on a motion tap's port (the YawVR GameLink plugin's), feed zero frames to the tee and
+    check that they come out there byte-for-byte. Only while nothing else holds that port (GameLink's
+    plugin not started), so the test frames reach no simulator."""
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        rx.bind(("127.0.0.1", port))
+    except OSError as e:
+        rx.close()
+        return None, ("could not listen on UDP %d (%s; GameLink's plugin is probably started already); "
+                      "%s output test skipped" % (port, e, name))
+    rx.settimeout(0.2)
+    tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    zero = [0.0, 0.0, 0.0]
+    sent = set()
+    got = False
+    end = time.monotonic() + 3.0
+    try:
+        while time.monotonic() < end and not got:
+            frame = {"t": time.time(), "ev": 3, "name": "sc_start_selftest",
+                     "m": [9, 35, 38, 40, 92], "v": [zero, zero, zero, zero, 0.0]}
+            data = json.dumps(frame).encode()
+            sent.add(data)
+            tx.sendto(data, ("127.0.0.1", BRIDGE_PORT_UDP))
+            stop = time.monotonic() + 0.2
+            while time.monotonic() < stop and not got:
+                try:
+                    pkt, _ = rx.recvfrom(65536)
+                except socket.timeout:
+                    break
+                got = pkt in sent          # game posts may arrive too; look for our own
+    finally:
+        rx.close()
+        tx.close()
+    if not got:
+        return False, ("no copy of the test posts on the %s motion tap (UDP %d) within 3 s: the tee does not "
+                       "send to it (restart the bridge after installing; check sc_output.py)" % (name, port))
+    return True, "the tee copies posts byte-for-byte to the %s motion tap (UDP %d)" % (name, port)
+
+
+def output_selftest(active, simhub_running, game_running):
+    """Self-test of the ACTIVE motion output's path (testing branch: SimHub or a motion tap such as
+    YawVR). -> (ok, text); ok None = skipped. The tee sends motion to only one output, so the other
+    path cannot be tested and is not needed."""
+    if active in (None, "off"):
+        return None, "skipped: the motion output is off (sc_output.py simhub | yawvr)"
+    if active == "simhub":
+        if simhub_running:
+            return None, "skipped: SimHub already owns UDP %d" % SIMHUB_PORT_UDP
+        return selftest(expect_zero=not game_running)
+    port = motion_tap_port(active)
+    if port is None:
+        return False, ("the active motion output is %s, but no motion tap of that name is installed "
+                       "(run the installer's apply, or: sc_output.py simhub)" % active)
+    return selftest_tap(active, port)
+
+
 def game_wine_bin():
     """LUG-Helper's Wine runner bin directory, read from sc-launch.sh (export wine_path=...)."""
     try:
@@ -871,6 +999,13 @@ def cmd_stop():
     for pid, name in addon_leftovers():
         say("stopping add-on %s (pid %d)" % (name, pid))
         stop_pid(pid, "add-on %s" % name)
+    still = [x for x in (listening("udp", BRIDGE_PORT_UDP), listening("udp", PORTS.BRIDGE_UDP),
+                         listening("tcp", CAPTURE_PORT_TCP)) if x]
+    if still:            # ES-1b: a program this command does not know by name holds a pipeline port
+        say("NOTE: a program this command does not know still holds a motion pipeline port; stop it "
+            "yourself (find it with: ss -ulpn | grep 617; ss -tlpn | grep 61666):")
+        for x in still:
+            say("  " + x.replace("\n", "\n  "))
     say("done; SimHub left running")
 
 
@@ -1248,6 +1383,10 @@ def main():
 
     # 0. update check - see "Order" at the top
     STATE["motion_changed"] = update_gate()
+    # 0b. motion outputs (SimHub / YawVR)
+    outputs, active_out, out_text = motion_outputs()
+    use_simhub = "simhub" in outputs
+    say(out_text)
 
     # 0b. one pipeline at a time - see PIPELINE OWNER
     ok, owner = claim_pipeline("sc_start")
@@ -1324,25 +1463,27 @@ def main():
     wait_for(lambda: listening("udp", BRIDGE_PORT_UDP), brg, "bridge", brg_log, 10)
     say("bridge listening on UDP %d" % BRIDGE_PORT_UDP)
 
-    # 5. self-test (only while SimHub is not running, so nothing reaches the rig)
-    if simhub_running:
-        say("self-test of bridge output skipped: SimHub already owns UDP %d" % SIMHUB_PORT_UDP)
-    else:
-        ok, msg = selftest(expect_zero=not game_running)
-        if ok is False:
-            fail("bridge self-test failed: " + msg)
-        say(("bridge self-test passed: " if ok else "bridge self-test: ") + msg)
+    # 5. self-test of the active motion output (only while its receiver is not running, so nothing
+    #    reaches a rig): SimHub -> the bridge's packets on 30777; YawVR -> the tee's copy on its tap
+    ok, msg = output_selftest(active_out, simhub_running, game_running)
+    if ok is False:
+        fail("bridge self-test failed: " + msg)
+    say(("bridge self-test passed: " if ok else "bridge self-test: ") + msg)
 
     # 5b. add-ons (taps with a run command); after the self-test so they never see test frames
     start_addons(addons)
 
-    # 6. SimHub, never a second instance
-    if os.path.exists(HAPTICS_DLL):
+    # 6. SimHub, never a second instance (skipped when SimHub is not an installed motion output)
+    if not use_simhub:
+        say("SimHub is not one of your motion outputs; not starting it")
+    elif os.path.exists(HAPTICS_DLL):
         say("SC Haptics plugin installed (%s)" % os.path.basename(HAPTICS_DLL))
     else:
         say("WARNING: SC Haptics plugin not installed in SimHub (no %s); motion works, shaker "
             "effects will not. Install: python3 ~/sc_haptics_install.py install" % HAPTICS_DLL)
-    if simhub_running:
+    if not use_simhub:
+        pass
+    elif simhub_running:
         say("SimHub is already running; not starting another one")
     else:
         env = dict(os.environ, WINEPREFIX=SIMHUB_PREFIX)
@@ -1358,14 +1499,23 @@ def main():
         time.sleep(5)   # let SimHub log which game it loaded
 
     # 6b. SimHub's active game (from its log; warn only)
-    active = simhub_active_game()
-    if active is None:
+    active = simhub_active_game() if use_simhub else ""
+    if not use_simhub:
+        pass
+    elif active is None:
         say("could not read SimHub's active game from its log; make sure Star Citizen is selected in SimHub")
     elif SIMDEF_UUID not in active:
         say("WARNING: SimHub's active game is %s, not Star Citizen. SimHub will wait for that game's "
             "data and the rig gets nothing. Select Star Citizen in SimHub's game list." % active)
     else:
         say("SimHub's active game: Star Citizen")
+
+    # 6c. YawVR GameLink (started by you; the plugin listens on its tap port)
+    if "yawvr" in outputs:
+        say(YAWVR_NOTE)
+        if active_out != "yawvr":
+            say("note: the active motion output is %s, so the YawVR plugin gets no telemetry until you "
+                "switch: python3 ~/sc_output.py yawvr" % active_out)
 
     # 7. rig pause - see RIG_PAUSE above
     if STATE["motion_changed"]:

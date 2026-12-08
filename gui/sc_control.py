@@ -47,7 +47,7 @@ CREATE_NO_WINDOW = 0x08000000
 PYSIDE_HINT = {"linux": "sudo pacman -S --needed pyside6",
                "windows": "py -3 -m pip install --user PySide6"}
 TERMINAL_HINT = {"linux": "python3 ~/sc_start.py",
-                 "windows": "Start menu: Start StarCitizen - Motion Enabled"}
+                 "windows": r"%USERPROFILE%\sc-motion\Start-SCMotion.cmd"}
 
 
 def quiet_children():
@@ -84,8 +84,8 @@ def offer_pyside_windows():
     import subprocess
     if not message_box("Motion Bridge Control needs PySide6 (the Qt library for Python, about 200 MB).\n\n"
                        "Install it now for your Windows user with pip?\n\n"
-                       "Without it, the terminal launcher still works (Start menu: Start StarCitizen - "
-                       "Motion Enabled).", yes_no=True):
+                       "Without it, the terminal launcher still works (%USERPROFILE%\\sc-motion\\"
+                       "Start-SCMotion.cmd).", yes_no=True):
         return False
     py = os.path.join(os.path.dirname(sys.executable), "python.exe")
     py = py if os.path.isfile(py) else sys.executable
@@ -260,6 +260,24 @@ def print_check(control, profile):
     return 0 if rc in (0, 9, None) else 1
 
 
+def remove_legacy_entry(C):
+    """Windows, 0.3.1: this window is the one Start menu entry; the old terminal-launcher entry
+    ("Start StarCitizen - Motion Enabled") is moved out of the Start menu (winshortcut.py). Here as
+    well as in the installer and the updater, because an update is applied by the updater version
+    that was running, which may not know this step yet. -> text when something was moved, else ''."""
+    if C.PLATFORM != "windows":
+        return ""
+    try:
+        d = os.path.join(REPO, "setup", "windows")
+        if d not in sys.path:
+            sys.path.insert(0, d)
+        import winshortcut
+        moved, text = winshortcut.remove_legacy_entry(C.INSTALL_DIR, REPO)
+        return text if moved else ""
+    except Exception as e:  # noqa: BLE001  never stops the window
+        return "old Start menu entry not moved (%s)" % e
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="sc_control.py", description=__doc__.split("\n")[0],
                                  epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -327,6 +345,9 @@ def main(argv=None):
         made = ensure_desktop_entry("sc-control-dev" if profile else "sc-control", dev=profile is not None)
         if made:
             control.say("menu entry for the window's icon written: %s" % made)
+        legacy = remove_legacy_entry(C)
+        if legacy:
+            control.say(legacy)
         icon = app_icon()
         if icon:
             app.setWindowIcon(QtGui.QIcon(icon))

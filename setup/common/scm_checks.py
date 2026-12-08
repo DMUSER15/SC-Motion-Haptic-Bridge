@@ -197,3 +197,62 @@ def last_session(R, launch_dir):
     tee = [x for x in brg if " tee: rx=" in x]
     if tee:
         R.add("INFO", "session", "tee", tee[-1].split(" tee: ", 1)[1])
+
+
+def yawvr_checks(R, fix):
+    """Y6 (session 57): the YawVR GameLink output, checked only when it is an installed motion output
+    (config.json motion_outputs). Uses only runtime files (scm_output, scm_taps) and the installer's
+    plugin record, so it works from the Linux repository and the Windows install folder. fix = the
+    installer command shown with a problem."""
+    try:
+        import scm_output as O
+        import scm_taps as T
+    except Exception as e:  # noqa: BLE001  older install without the YawVR output
+        R.add("INFO", "yawvr", "YawVR output", "not part of this install (%s)" % e)
+        return
+    outs = O.installed()
+    if "yawvr" not in outs:
+        R.add("INFO", "yawvr", "YawVR output", "not installed (motion outputs: %s)" % ", ".join(O.NAMES.get(o, o) for o in outs))
+        return
+    R.add("INFO", "yawvr", "YawVR output", "installed, EARLY ALPHA (motion outputs: %s)" % ", ".join(O.NAMES.get(o, o) for o in outs))
+    rec_path = os.path.join(O.config_dir(), "yawvr_plugin.json")
+    try:
+        import json
+        with open(rec_path, encoding="utf-8") as f:
+            rec = json.load(f)
+        rec = rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError):
+        rec = {}
+    dest = rec.get("dest") or ""
+    if not dest:
+        R.add("FAIL", "yawvr", "GameLink plugin", "no install record (%s)" % rec_path, fix)
+    elif not os.path.isfile(dest):
+        R.add("FAIL", "yawvr", "GameLink plugin", "missing: %s (GameLink update or reinstall?)" % dest, fix)
+    elif C.sha256(dest) != rec.get("sha256"):
+        R.add("FAIL", "yawvr", "GameLink plugin", "changed since the install: %s" % dest, fix)
+    else:
+        R.add("PASS", "yawvr", "GameLink plugin", "%s (plugin %s)" % (dest, rec.get("version", "?")))
+    taps, notes = T.load()
+    t = next((x for x in taps if x["name"] == "yawvr" and x.get("motion")), None)
+    motion_dir = getattr(T, "motion_taps_dir", None)
+    if not t:
+        why = [n for n in notes if "yawvr.json" in n]
+        R.add("FAIL", "yawvr", "YawVR tap", (why[0] if why else "no motion tap named yawvr"), fix)
+    elif motion_dir and os.path.dirname(os.path.abspath(t["file"])) != os.path.abspath(motion_dir()):
+        R.add("WARN", "yawvr", "YawVR tap", "UDP %d, but still in %s: a version without the YawVR output would "
+              "send it motion next to SimHub" % (t["port"], t["file"]), fix + " (moves it to taps.d/motion)")
+    else:
+        R.add("PASS", "yawvr", "YawVR tap", "UDP %d, motion tap (%s)" % (t["port"], t["file"]))
+    act, why = O.read_active(default=outs[0])
+    ok = act == "off" or act in outs
+    R.add("PASS" if ok else "WARN", "yawvr", "active motion output", "%s (%s)" % (O.NAMES.get(act, act), why),
+          "switch with sc_output.py %s" % " | ".join(list(outs) + ["off"]))
+    if hasattr(O, "read_routes"):          # 0.3.1 routing matrix
+        routes, rwhy = O.read_routes(default=outs[0])
+        state, extra = "PASS", ""
+        if routes.get("yawvr") == "haptics" and O.plugin_version() < O.ROUTE_MIN_PLUGIN:
+            state, extra = "WARN", "; vibration only needs plugin 0.4+ (the bridge sends GameLink nothing meanwhile)"
+        if "not allowed" in rwhy:          # a hand-edited file asked for motion on both
+            state, extra = "WARN", extra + "; the file asked for motion on both programs: SimHub keeps it, GameLink vibration only"
+        R.add(state, "yawvr", "motion routing", O.routes_text(routes, outs) + extra,
+              "change with the Motion output card or sc_output.py set simhub=... yawvr=...")

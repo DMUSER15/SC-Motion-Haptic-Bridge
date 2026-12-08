@@ -71,6 +71,15 @@ Extra fields (seat-gated: outside the pilot seat they read 0, except the ground 
                                 way round at the wrap).
                                 LM_YAW_SIGN -1 reverses it (if SimHub turns the wrong way).
                                 Only filled when the .simdef declares it.
+                                4.4.2: not advanced while the glitch hold repeats an old
+                                frame (quantum spool / exit spikes): the held yaw rate is
+                                not a real turn.
+4.4.2 (quantum-jump motion loss): every packet value is made safe before packing (Float32
+out of range -> +-FLT_MAX, NaN / inf -> 0, integers clamped to their type), so a huge
+finite game value (e.g. a FLT_MAX "no value" ship velocity -> SpeedKmh > FLT_MAX) can no
+longer raise OverflowError; and one failing loop step is logged and skipped instead of
+ending the bridge (before, the bridge stopped for good while the shakers, fed by the tee,
+kept working).
 These values are produced by sc_fx.py's engine (the same rules the SC Haptics plugin
 runs), with the settings in HAPTIC_FX below.
 NOTE: v3's glitch hold keeps |a| > 300 m/s2 frames out of the motion axes, so collision
@@ -110,7 +119,7 @@ sys.path.insert(0, HERE)
 import lm_simhub3 as v3  # noqa: E402  (unchanged module)
 import sc_fx  # noqa: E402
 
-VERSION = "4.4.1"
+VERSION = "4.4.2"
 HEADER = "<IIHHQBQBBQBBBBdI"
 SIMHUB_PFX = os.environ.get("LM_SIMHUB_PFX", os.path.expanduser("~/linux-simracing-utils/pfx"))
 DEFAULT_SIMDEF = os.path.join(SIMHUB_PFX, "drive_c", "Program Files (x86)", "SimHub", "PluginsData", "Common",
@@ -715,6 +724,14 @@ def yaw_env():
     return int(w), (-1.0 if s == "-1" else 1.0)
 
 
+def active_held(path, d):
+    """4.4.2: path.active(d) -> (frame, held). held = the glitch hold repeated an old frame
+    (lm_simhub3 counts each hold in n_glitch; that module stays unchanged)."""
+    n = path.n_glitch
+    f = path.active(d)
+    return f, path.n_glitch != n
+
+
 class Heading:
     """4.4.0 YawDegrees: running sum of the yaw rate the bridge sends (deg/s) x time step.
     Starts at 0 once; there is deliberately NO reset / zero / recentre method: SimHub's Yaw
@@ -739,13 +756,35 @@ class Heading:
         return (self.raw + 180.0) % 360.0 - 180.0
 
 
+FLT_MAX = 3.4028234663852886e38
+INT_RANGE = {"B": (0, 255), "b": (-128, 127), "H": (0, 65535), "h": (-32768, 32767),
+             "I": (0, 4294967295), "i": (-2147483648, 2147483647)}
+
+
+def safe_num(x, code):
+    """4.4.2: a value struct.pack can always take for this code. Float32: NaN / inf -> 0,
+    beyond +-FLT_MAX -> +-FLT_MAX. Integers: NaN / inf -> 0, rounded down, clamped to the type."""
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return zero_of(code)
+    if not math.isfinite(x):
+        return 0.0 if code in "fd" else 0
+    if code == "f":
+        return max(-FLT_MAX, min(FLT_MAX, x))
+    if code == "d":
+        return x
+    lo, hi = INT_RANGE.get(code, (0, 0))
+    return max(lo, min(hi, int(x)))
+
+
 def pack(sd, hdr, motion, extra):
     """extra: {field: value}; a declared field without a value (not filled, or missing from
-    extra) is sent as 0 / empty text."""
+    extra) is sent as 0 / empty text. 4.4.2: numbers go through safe_num (never raises)."""
     vals = []
     for f in sd["fields"]:
         if f in MOTION:
-            vals.append(motion[MOTION.index(f)])
+            vals.append(safe_num(motion[MOTION.index(f)], "f"))
             continue
         code = field_type(sd, f)
         x = extra.get(f) if f in TYPES else None
@@ -754,7 +793,7 @@ def pack(sd, hdr, motion, extra):
         elif x is None or isinstance(x, (str, bytes)):
             vals.append(zero_of(code))
         else:
-            vals.append(float(x) if code in "fd" else int(x))
+            vals.append(safe_num(x, code))
     return struct.pack(sd["fmt"], *(tuple(hdr) + tuple(vals)))
 
 
@@ -849,9 +888,10 @@ def sim(sd, path):
             continue
         if e != 3:
             continue
-        fm = seat.apply(p.active(d), t, dt)     # advances the seat fade exactly like v3
+        fr, held = active_held(p, d)
+        fm = seat.apply(fr, t, dt)              # advances the seat fade exactly like v3
         vals = hp.values(t, seat.seated(t), seat.g)
-        vals["YawDegrees"] = hdg.step(fm[0], dt)
+        vals["YawDegrees"] = hdg.step(0.0 if held else fm[0], dt)
         if sg not in mx:
             order.append(sg)
             mx[sg] = {f: 0.0 for f in extra}
@@ -1032,49 +1072,58 @@ def run(sd, show):
         print("bridge v4: YawDegrees = running sum of the sent yaw rate, starts at 0, never reset (wrap %d, sign %+d); "
               "centring/washout = SimHub's Yaw effect settings" % (hdg.wrap, int(hdg.sign)), flush=True)
     print("bridge v4: " + start_lt_vehicle(), flush=True)
+    errs = 0
     while True:
         now = time.time()
-        with lock:
-            d = st["d"]
-            t_rx = st["t"]
-            seated = seat.seated(now)
-        active = t_rx > 0 and now - t_rx < v3.STALE
-        if active and not was_active:
-            disc += 1
-            session = random.getrandbits(64) or 1
-        was_active = active
-        f = path.active(d) if active else path.stale()
-        with lock:
-            f = seat.apply(f, now, 1.0 / v3.RATE)
-            g = seat.g
-            # stale: everything 0 except the ground state, which is held (no false touchdown
-            # when the data comes back)
-            ex = hp.values(now, seated, g) if active else hp.values(now, False, 0.0)
-            # 4.4.0: f[0] is exactly the yaw rate this packet carries (seat gate, glitch hold and
-            # stale ramp applied), so the heading never moves without the rate SimHub sees
-            ex["YawDegrees"] = hdg.step(f[0], now - last)
-            unk = hp.unknown_new
-            hp.unknown_new = False
-            lt_new, hp.lt_new = hp.lt_new, None
-        if lt_new:
-            print("bridge: ship %s from the game's local telemetry (seated without an enter-vehicle post)" % lt_new, flush=True)
+        try:
+            with lock:
+                d = st["d"]
+                t_rx = st["t"]
+                seated = seat.seated(now)
+            active = t_rx > 0 and now - t_rx < v3.STALE
+            if active and not was_active:
+                disc += 1
+                session = random.getrandbits(64) or 1
+            was_active = active
+            f, held = active_held(path, d) if active else (path.stale(), False)
+            with lock:
+                f = seat.apply(f, now, 1.0 / v3.RATE)
+                g = seat.g
+                # stale: everything 0 except the ground state, which is held (no false touchdown
+                # when the data comes back)
+                ex = hp.values(now, seated, g) if active else hp.values(now, False, 0.0)
+                # 4.4.0: f[0] is exactly the yaw rate this packet carries (seat gate, glitch hold and
+                # stale ramp applied), so the heading never moves without the rate SimHub sees.
+                # 4.4.2: a frame repeated by the glitch hold is not a real turn -> heading holds
+                ex["YawDegrees"] = hdg.step(0.0 if held else f[0], now - last)
+                unk = hp.unknown_new
+                hp.unknown_new = False
+                lt_new, hp.lt_new = hp.lt_new, None
+            if lt_new:
+                print("bridge: ship %s from the game's local telemetry (seated without an enter-vehicle post)" % lt_new, flush=True)
 
-            def _note(vid=lt_new, t=now):   # file write off the 100 Hz loop; never raises
-                for n in record_vehicles([(vid, t)]):
-                    print("bridge: new vehicle %s (%s) added to %s" % (n, vehicle_name(n), vehicles_file()), flush=True)
-            threading.Thread(target=_note, daemon=True).start()
-        if unk:
-            print("bridge: UNKNOWN VEHICLE: seated %.0f s without a ship name (no enter-vehicle post since the last "
-                  "leave); VehicleId %s until one arrives" % (UNKNOWN_AFTER, UNKNOWN_ID), flush=True)
-        stime += now - last
-        last = now
-        counter += 1
-        tx.sendto(pack(sd, header(sd, emitter, counter, session, 1 if active else 0, stime, disc), f, ex), v3.OUT)
-        if show and now - last_print > 1.0:
-            last_print = now
-            print("active=%d seat=%d g=%.2f yaw=%.2f pitch=%.2f roll=%.2f surge=%.2f sway=%.2f heave=%.2f rpm=%.0f gnd=%d susp=%.2f hdg=%.1f vehicle=%s"
-                  % ((int(active), int(seated), g) + tuple(f[:6]) + (ex["EngineRpm"], ex["FlightIsOnGround"], ex["SuspensionVelocityFrontLeftMps"],
-                                                                     ex["YawDegrees"], ex["VehicleId"] or "-")), flush=True)
+                def _note(vid=lt_new, t=now):   # file write off the 100 Hz loop; never raises
+                    for n in record_vehicles([(vid, t)]):
+                        print("bridge: new vehicle %s (%s) added to %s" % (n, vehicle_name(n), vehicles_file()), flush=True)
+                threading.Thread(target=_note, daemon=True).start()
+            if unk:
+                print("bridge: UNKNOWN VEHICLE: seated %.0f s without a ship name (no enter-vehicle post since the last "
+                      "leave); VehicleId %s until one arrives" % (UNKNOWN_AFTER, UNKNOWN_ID), flush=True)
+            stime += now - last
+            last = now
+            counter += 1
+            tx.sendto(pack(sd, header(sd, emitter, counter, session, 1 if active else 0, stime, disc), f, ex), v3.OUT)
+            if show and now - last_print > 1.0:
+                last_print = now
+                print("active=%d seat=%d g=%.2f yaw=%.2f pitch=%.2f roll=%.2f surge=%.2f sway=%.2f heave=%.2f rpm=%.0f gnd=%d susp=%.2f hdg=%.1f vehicle=%s"
+                      % ((int(active), int(seated), g) + tuple(f[:6]) + (ex["EngineRpm"], ex["FlightIsOnGround"], ex["SuspensionVelocityFrontLeftMps"],
+                                                                         ex["YawDegrees"], ex["VehicleId"] or "-")), flush=True)
+        except Exception as err:  # noqa: BLE001  4.4.2: one bad step must never end motion
+            errs += 1
+            last = now
+            if errs in (1, 10, 100, 1000) or errs % 10000 == 0:
+                print("bridge: skipped output step #%d (%s: %s); motion continues with the next frame"
+                      % (errs, type(err).__name__, str(err)[:120]), flush=True)
         nxt += 1.0 / v3.RATE
         time.sleep(max(0.0, nxt - time.time()))
 

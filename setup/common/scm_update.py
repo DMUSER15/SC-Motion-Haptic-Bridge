@@ -26,6 +26,11 @@ What an update changes
     file is renamed to *.bak-<time> and the new one installed (SimHub must be closed).
   - the SC Haptics plugin only when its source changed: rebuilt with dotnet and reinstalled
     (SimHub must be closed; the old DLL is kept in ~/sc_haptics/backup).
+  - the YawVR GameLink plugin (only when YawVR is an installed motion output) when its source changed
+    (plugin/yawvr, or the shared Effects.cs / MiniJson.cs): rebuilt against GameLink's own YawGLAPI.dll and
+    copied into GameLink's Gameplugins folder, the old copy kept in ~/sc_yawvr/backup (setup/common/scm_yawvr.py,
+    the same step as the installer's). GameLink must be closed; while it runs the step is left as TODO with a
+    message (the installer's apply, or the next update, does it).
   - Files whose role is "motion" or "simdef" shape what reaches the motion platform. When any
     of them changes (or the release says so), the launcher shows a warning that platform
     movement values HAVE changed and asks you to type YES before updating; the warning is
@@ -455,7 +460,39 @@ def post_linux(root, home, changes, say):
             else:
                 rc, txt = run([sys.executable, os.path.join(home, "sc_haptics_install.py"), "install"], env=env)
                 out.append((rc == 0, "plugin: " + (txt.splitlines()[-1] if txt else "installed")))
+    out += post_yawvr(root, changes, say, scan=L.scan)
     return out
+
+
+YAWVR_SOURCES = ("plugin/yawvr/", "plugin/src/Effects.cs", "plugin/src/MiniJson.cs")
+
+
+def post_yawvr(root, changes, say, scan=None):
+    """YawVR GameLink plugin after an update (SimHub / YawVR parity, session 67): rebuilt and reinstalled
+    when YawVR is installed and the update changed its source. -> [(ok, text)]."""
+    paths = {p for p, _, _ in changes}
+    if not any(p.startswith(YAWVR_SOURCES) for p in paths):
+        return []
+    _sys_path(os.path.join(root, "scripts"), os.path.join(root, "setup", "common"))
+    try:
+        import scm_output as O  # noqa: E402
+        import scm_yawvr as YV  # noqa: E402
+    except Exception as e:  # noqa: BLE001
+        return [(False, "YawVR plugin: cannot load the YawVR installer part (%s)" % e)]
+    if "yawvr" not in O.installed():
+        return []
+    cfg = O._load_json(O.config_file()) or {}
+    gl_dir, api_dir, _how, _c, problem = YV.find_gamelink(cfg.get("gamelink_dir"))
+    if not gl_dir:
+        return [(False, "YawVR plugin not rebuilt: " + problem)]
+    state, detail = YV.plugin_state(gl_dir, api_dir, scan=scan)
+    if state == "DONE":
+        return [(True, "YawVR plugin already up to date: " + detail)]
+    if state != "TODO":
+        return [(False, "YawVR plugin not rebuilt (%s). After that: run the installer's apply again." % detail)]
+    say("rebuilding the YawVR GameLink plugin (dotnet build) ...")
+    ok, text = YV.install_plugin(gl_dir, api_dir)
+    return [(ok, "YawVR plugin: " + text + ("" if ok else "; run the installer's apply again after fixing it"))]
 
 
 def post_windows(root, home, changes, install_dir, simhub_dir, say):
@@ -503,6 +540,15 @@ def post_windows(root, home, changes, install_dir, simhub_dir, say):
                     shutil.copy2(dst, os.path.join(b, "SCHaptics.dll." + time.strftime("%Y%m%d_%H%M%S")))
                 shutil.copyfile(built[0], dst)
                 out.append((sha256_file(dst) == sha256_file(built[0]), "plugin installed in %s" % simhub_dir))
+    try:            # 0.3.1: one Start menu entry (the control window); the old terminal-launcher entry moved out
+        import winshortcut  # noqa: E402
+        moved, text = winshortcut.remove_legacy_entry(install_dir, root)
+        if moved:
+            out.append((True, text))
+    except Exception as e:  # noqa: BLE001
+        out.append((False, "old Start menu entry not moved (%s)" % e))
+    import winproc  # noqa: E402
+    out += post_yawvr(root, changes, say, scan=winproc.scan)
     if os.name == "nt" or os.environ.get("SC_SCM_REG_STANDIN"):
         try:      # Settings -> Apps shows the new version (0.3.0+: installer step 14)
             import sc_uninstall_win as UN  # noqa: E402

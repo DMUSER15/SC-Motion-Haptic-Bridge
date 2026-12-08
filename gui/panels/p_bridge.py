@@ -7,6 +7,14 @@ import ui_base
 from ui_base import Panel as Base
 
 PANEL = {"id": "bridge", "title": "Motion bridge"}
+# Start-up check boxes (the same settings as the Settings menu): what starts with the bridge
+AUTO = (("start_simhub", "SimHub", "simhub",
+         "Start SimHub after the bridge self-test (when it is not running already)"),
+        ("start_gamelink", "YawVR GameLink", "yawvr",
+         "Start YawVR GameLink after the bridge self-test (through Steam). Shown when the GameLink plugin is added"),
+        ("start_launcher", "RSI Launcher", None,
+         "Start the RSI Launcher once the start-up has finished (once per window; never while the game runs or "
+         "after an update changed platform movement values)"))
 STEP_ICON = {"ok": "✔", "warn": "⚠", "fail": "✖", "run": "…", "decide": "?"}
 
 
@@ -28,6 +36,17 @@ class Panel(Base):
         self.cert_text.setWordWrap(True)
         crow.addWidget(self.cert_text, 1)
         self.body.addLayout(crow)
+        arow = QtWidgets.QHBoxLayout()
+        arow.addWidget(QtWidgets.QLabel("Start with the bridge:"))
+        self.auto = {}
+        for key, text, _need, tip in AUTO:
+            cb = QtWidgets.QCheckBox(text)
+            cb.setToolTip(tip)
+            cb.toggled.connect(lambda on, k=key: self.control.set_setting(k, on))
+            arow.addWidget(cb)
+            self.auto[key] = cb
+        arow.addStretch(1)
+        self.body.addLayout(arow)
         self.steps = self.detail()
         self.decision = QtWidgets.QLabel("")
         self.decision.setTextFormat(QtCore.Qt.PlainText)
@@ -141,6 +160,13 @@ class Panel(Base):
                               override_cert=dec.get("override_cert", False), capture="keep")
 
     def refresh(self, snap):
+        inst = self.control.installed_outputs()
+        for key, _text, need, _tip in AUTO:
+            cb = self.auto[key]
+            cb.setVisible(need is None or need in inst)
+            cb.blockSignals(True)
+            cb.setChecked(bool(self.control.settings.get(key, key != "start_gamelink")))
+            cb.blockSignals(False)
         b = snap["bridge"]
         hb = b.get("hb") or {}
         self.light.set({"running": b["light"] if b["light"] != "off" else "amber", "starting": "amber",

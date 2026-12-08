@@ -56,6 +56,7 @@ else:
 INSTALL_DIR = os.environ.get("SC_SCM_INSTALL_DIR", os.path.join(HOME, "sc-motion"))
 SETTINGS = {"autostart": True, "start_simhub": True, "check_updates": True, "mfd_source": "~/SC-Motion-MFD",
             "start_launcher": True, "wine_cleanup_on_close": False, "simhub_rig_check": True,
+            "start_gamelink": False,    # YawVR GameLink with the bridge (only when YawVR is installed)
             "local_telemetry": "ask"}   # ask | on | off: the game's local telemetry switches (scm_ltcheck)
 CAPTURE_RESTART_TEXT = (
     "Star Citizen is running and the capture server is up (pid %s). Restarting the capture server cuts the "
@@ -87,6 +88,7 @@ TASK_NAMES = {"start": "starting the motion pipeline", "stop": "stopping the mot
               "game": "starting the RSI Launcher", "repair": "repairing", "wine": "cleaning up Wine",
               "update-check": "checking for updates", "update": "updating", "mfd-install": "installing the MFD add-on", "mfd-remove": "removing the MFD add-on",
               "mfd-connect": "restarting the bridge for the MFD", "lt": "setting the local telemetry switches",
+              "yawvr-add": "installing YawVR GameLink (early alpha)", "gamelink": "starting YawVR GameLink",
               "connector-fetch": "getting the D-BOX connector from D-BOX's Motion Core download",
               "7zip": "installing 7-Zip"}
 
@@ -271,6 +273,7 @@ class Control:
         self.game_seen = False
         self.started_at = None            # when this window last started the bridge (stop notes are newer)
         self.answer_wait = ANSWER_WAIT
+        self.settings_path = SETTINGS_PATH
         self.st = {
             "pipeline": "idle",          # idle | starting | running | needs_decision | failed | stopped
             "pipeline_detail": "",
@@ -434,7 +437,7 @@ class Control:
         """Children that stopped by themselves are recorded once (error log)."""
         sc = self.sc
         if self.st["pipeline"] != "running" or getattr(self, "_restarting", False) or getattr(self, "_stopping", False):
-            return      # a bridge / MFD restart of our own is not a child that stopped by itself
+            return      # a bridge / MFD restart or a stop of our own is not a child that stopped by itself
         for key, name, log in (("bridge", "bridge", "bridge.log"), ("server", "capture server", "capture_server.log")):
             p = sc.STATE.get(key)
             if p is not None and p.poll() is not None and key not in self.child_warned:
@@ -683,6 +686,11 @@ class Control:
         if cap_pids and capture is None:
             return self._ask_capture(cap_pids, override_cert)
         keep = capture == "keep" and bool(sc.scan(*sc.CAPTURE_NEEDLES))
+        if hasattr(sc, "motion_outputs"):      # SimHub / YawVR (testing branch); sets LM_SIMDEF without SimHub
+            try:
+                self._step("outputs", "ok", sc.motion_outputs()[2])
+            except Exception as e:  # noqa: BLE001
+                self._step("outputs", "warn", "motion outputs not read (%s)" % e)
         pkt, _, layout = sc.bridge_layout()
         if pkt is None:
             return self._fail("SimHub game definition: " + layout)
@@ -763,7 +771,19 @@ class Control:
         self._step("bridge", "ok", "listening on UDP %d (%s)" % (sc.BRIDGE_PORT_UDP, os.path.basename(sc.BRIDGE_CMD[2])))
         sh_state, _ = sc.simhub_state()
         game = bool(sc.scan(sc.GAME_EXE))
-        if sh_state == "running":
+        active_out = None
+        if hasattr(sc, "output_selftest"):     # testing branch: test the ACTIVE motion output's path
+            try:
+                active_out = sc.motion_outputs()[1]
+            except Exception:  # noqa: BLE001
+                active_out = None
+        if active_out not in (None, "simhub"):
+            ok, msg = sc.output_selftest(active_out, sh_state == "running", game)
+            if ok is False:
+                return self._fail("bridge self-test failed: " + msg)
+            self._step("bridge self-test", "ok" if ok else "warn", msg)
+            self._set(selftest="passed" if ok else "skipped")
+        elif sh_state == "running":
             self._step("bridge self-test", "warn", "skipped: SimHub already owns UDP %d" % sc.SIMHUB_PORT_UDP)
             self._set(selftest="skipped")
         else:
@@ -777,9 +797,17 @@ class Control:
         if addons:
             self._step("add-ons", "ok", "started: %s" % ", ".join(n for n, _ in addons))
         self._set(pipeline="running", pipeline_detail="")
-        if not os.path.exists(sc.HAPTICS_DLL):
+        simhub_out = True
+        if hasattr(sc, "motion_outputs"):
+            try:
+                simhub_out = "simhub" in sc.motion_outputs()[0]
+            except Exception:  # noqa: BLE001
+                simhub_out = True
+        if simhub_out and not os.path.exists(sc.HAPTICS_DLL):     # YawVR only: SimHub's plugin is not used
             self._step("SC Haptics plugin", "warn", "not installed in SimHub; motion works, shaker effects will not")
-        if self.settings.get("start_simhub", True):
+        if not simhub_out:
+            self._step("SimHub", "ok", "not one of your motion outputs (YawVR only); not started")
+        elif self.settings.get("start_simhub", True):
             if sh_state == "none":
                 self.start_simhub()
             elif sh_state == "stuck":
@@ -787,11 +815,13 @@ class Control:
             else:
                 self._step("SimHub", "ok", "already running; not starting another one")
                 self.active_game_check()
+        if self.settings.get("start_gamelink", False) and "yawvr" in self.installed_outputs():
+            self.start_gamelink()       # after the self-test: it listens on the YawVR tap port itself
         return True
 
     def _cleanup_quietly(self, why):
-        """Stop the pipeline on purpose without the child watcher reporting the stopped bridge as a crash
-        (VM test 2026-12-02: Repair showed "WARNING: the bridge has stopped (exit code 1)")."""
+        """Stop the pipeline on purpose: the child watcher must not report the stopped bridge as a crash (VM test
+        2026-12-02: Repair showed "WARNING: the bridge has stopped (exit code 1)")."""
         self._stopping = True
         try:
             self.sc.cleanup()
@@ -800,7 +830,7 @@ class Control:
             self._stopping = False
 
     def stop_pipeline(self, why="stopped from the window"):
-        self.sc.cleanup()
+        self._cleanup_quietly(why)
         self._set(pipeline="stopped", pipeline_detail=why, steps=[], selftest=None)
         self.say("bridge and capture server stopped (%s); SimHub left running" % why)
 
@@ -1067,8 +1097,7 @@ class Control:
             return False
         was = self.st["pipeline"] in ("running", "needs_decision", "failed")
         if was:
-            self.sc.cleanup()
-            self._set(pipeline="stopped", pipeline_detail="stopped for the repair")
+            self._cleanup_quietly("stopped for the repair")
         rc, out = self.sc.run_lmcert("repair")
         self.say("repair (sc_lmcert exit %s):" % rc)
         for line in (out or "").splitlines()[-25:]:
@@ -1286,6 +1315,8 @@ class Control:
             ch = os.path.basename(folder)
             for n in ("LiveMotionConnector.log", "Game.log"):
                 add("game/" + ch, os.path.join(folder, n))
+        for sub, path in self._yawvr_log_files():
+            add(sub, path)
         for lab, d in self._dbox_dirs():           # CN-12: the connector's own logs in D-BOX's folders
             try:
                 for n in sorted(os.listdir(d)):
@@ -1306,6 +1337,171 @@ class Control:
                 seen.add(key)
                 out.append((sub, path))
         return out
+
+    def set_setting(self, key, value):
+        """Change one setting and save control.json (Settings menu and the start-up check boxes)."""
+        self.settings[key] = value
+        try:
+            save_settings(self.settings, self.settings_path)
+        except OSError as e:
+            self.say("settings not saved (%s)" % e)
+
+    def installed_outputs(self):
+        """Installed motion outputs (["simhub"], ["yawvr"] or both); ["simhub"] when unknown."""
+        try:
+            if SCRIPTS not in sys.path:
+                sys.path.insert(0, SCRIPTS)
+            import scm_output as O
+            return O.installed()
+        except Exception:  # noqa: BLE001
+            return ["simhub"]
+
+    def _yawvr_module(self):
+        for d in (SCRIPTS, COMMON):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+        import scm_yawvr as YV
+        return YV
+
+    def add_yawvr(self):
+        """Motion output card "Install YawVR GameLink" (0.3.1, after the early-alpha dialog): YawVR next to SimHub
+        without the setup program (scm_yawvr.add_output). The routing stays as it is (SimHub keeps motion). Also
+        "Update YawVR GameLink plugin" when the installed plugin is older than 0.4 (rebuild only)."""
+        start = self.nline
+        try:
+            YV = self._yawvr_module()
+        except Exception as e:  # noqa: BLE001
+            self.say("GameLink plugin for YawVR not added: %s" % e)
+            return False
+        ok, text = YV.add_output(scan=self.sc.scan, say=self.say)
+        self.say(("YawVR GameLink installed (early alpha): " if ok else "YawVR GameLink NOT installed: ") + text)
+        if not ok:
+            self.report_problem("YawVR GameLink not installed: " + text, start)
+        return ok
+
+    def start_gamelink(self):
+        try:
+            YV = self._yawvr_module()
+            cfg = YV.O._load_json(YV.O.config_file()) or {}
+            gl_dir, api_dir, _h, _c, problem = YV.find_gamelink(cfg.get("gamelink_dir"))
+        except Exception as e:  # noqa: BLE001
+            self._step("GameLink", "warn", "not started (%s)" % e)
+            return False
+        if not gl_dir:
+            self._step("GameLink", "warn", "not started: " + problem)
+            return False
+        for attempt in (1, 2):
+            t0 = time.time()
+            ok, text = YV.start_gamelink(gl_dir, api_dir, scan=self.sc.scan)
+            if not ok or text == "already running":
+                self._step("GameLink", "ok" if ok else "warn", text)
+                return ok
+            up, why = self._gamelink_stays_up(YV, gl_dir, api_dir, t0)
+            if up:
+                self._step("GameLink", "ok", text + ("" if attempt == 1 else " (second try)"))
+                return True
+            if YV.gamelink_running(gl_dir, api_dir, self.sc.scan):     # error box open: a second start does nothing
+                self._step("GameLink", "warn", "%s: close GameLink's error box and start GameLink again (known GameLink "
+                                               "start-up hiccup)" % why)
+                return False
+            self.say("GameLink: %s%s" % (why, "; starting it once more" if attempt == 1 else ""))
+        self._step("GameLink", "warn", "%s twice: start it yourself (Steam), restart it if the \"Main Dispatcher\" box "
+                                       "shows; crashlog.txt is in GameLink's folder" % why)
+        return False
+
+    GAMELINK_APPEAR = 45.0      # s for Steam to start GameLink
+    GAMELINK_SETTLE = 12.0      # s it must keep running (GL-1: GameLink's own start-up crash came 5 s after start)
+
+    def _gamelink_stays_up(self, YV, gl_dir, api_dir, t0, sleep=time.sleep):
+        """After a start: did GameLink appear, and is it still running GAMELINK_SETTLE s later? A crashlog.txt written
+        since t0 is GameLink's own start-up exception (VM test 2026-12-02, 14:53:23). -> (ok, why)."""
+        scan = self.sc.scan
+        end = t0 + self.GAMELINK_APPEAR
+        while time.time() < end and not YV.gamelink_running(gl_dir, api_dir, scan):
+            sleep(1.0)
+        if not YV.gamelink_running(gl_dir, api_dir, scan):
+            return False, "did not appear within %d s" % self.GAMELINK_APPEAR
+        end = time.time() + self.GAMELINK_SETTLE
+        while time.time() < end:
+            sleep(1.0)
+            if not YV.gamelink_running(gl_dir, api_dir, scan):
+                break
+        crash = [p for p in (os.path.join(gl_dir, "crashlog.txt"), os.path.join(api_dir or gl_dir, "crashlog.txt"))
+                 if os.path.isfile(p) and os.path.getmtime(p) >= t0 - 1]
+        if not YV.gamelink_running(gl_dir, api_dir, scan):
+            return False, "closed right after it started" + (" (it wrote %s)" % crash[0] if crash else "")
+        if crash:
+            return False, "wrote %s while starting (GameLink's start-up error box may be open)" % crash[0]
+        return True, ""
+
+    def _yawvr(self):
+        """-> (O, YV, installed outputs) or None when YawVR is not installed / the modules are missing."""
+        try:
+            for d in (os.path.join(REPO, "scripts"), os.path.join(REPO, "setup", "common")):
+                if d not in sys.path:
+                    sys.path.insert(0, d)
+            import scm_output as O
+            inst = O.installed()
+            if "yawvr" not in inst:
+                return None
+            import scm_yawvr as YV
+            return O, YV, inst
+        except Exception:  # noqa: BLE001  an older or partial install: no YawVR part
+            return None
+
+    def _yawvr_log_files(self):
+        """YawVR GameLink (only when installed; SimHub / YawVR parity, session 67): GameLink's own logs
+        (crashlog.txt, *.log at the top of its folders), the plugin's install record, the active output and the
+        YawVR tap file. -> [(subfolder, path)]."""
+        y = self._yawvr()
+        if y is None:
+            return []
+        O, YV, _inst = y
+        out = [("yawvr", os.path.join(O.config_dir(), YV.RECORD)), ("yawvr", O.active_file())]
+        try:
+            out.append(("yawvr", YV._tap_path()))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            cfg = O._load_json(O.config_file()) or {}
+            gl_dir, api_dir, _h, _c, _p = YV.find_gamelink(cfg.get("gamelink_dir"))
+        except Exception:  # noqa: BLE001
+            gl_dir = api_dir = None
+        for d in [x for x in (gl_dir, api_dir) if x]:
+            try:
+                names = sorted(os.listdir(d))
+            except OSError:
+                continue
+            for n in names:
+                low = n.lower()
+                if low.startswith("crashlog") or low.endswith(".log"):
+                    out.append(("yawvr/gamelink", os.path.join(d, n)))
+        return out
+
+    def _yawvr_summary(self):
+        y = self._yawvr()
+        if y is None:
+            return "not installed"
+        O, YV, inst = y
+        try:
+            act, _why = O.read_active(default=inst[0])
+        except Exception:  # noqa: BLE001
+            act = "?"
+        try:
+            rec = YV._record()
+        except Exception:  # noqa: BLE001
+            rec = {}
+        try:
+            cfg = O._load_json(O.config_file()) or {}
+            gl = YV.find_gamelink(cfg.get("gamelink_dir"))[0]
+        except Exception:  # noqa: BLE001
+            gl = None
+        try:
+            routing = O.routes_text(O.read_routes(default=inst[0])[0], inst) if hasattr(O, "read_routes") else "-"
+        except Exception:  # noqa: BLE001
+            routing = "?"
+        return "installed; active output %s; routing %s; plugin %s (%s); GameLink %s" % (
+            act, routing, rec.get("version", "not installed"), rec.get("installed", "-"), gl or "not found")
 
     def _version_text(self):
         try:
@@ -1353,6 +1549,7 @@ class Control:
                  "simhub:    %s (%s)" % (s["simhub"]["light"], s["simhub"]["text"]),
                  "game:      %s (%s)" % (s["game"]["light"], s["game"]["text"]),
                  "add-ons:   %s" % (", ".join("%s %s" % (n, "running" if a else "stopped") for n, a in s["addons"]) or "none"),
+                 "yawvr:     %s" % self._yawvr_summary(),
                  "", "start-up steps:"]
         lines += ["  %-6s %s: %s" % (st, n, t) for n, st, t in s["steps"]] or ["  (none)"]
         lines += ["", "files (%d):" % len(copied)] + ["  %s  <- %s%s" % (rel, src, note) for rel, src, note in copied]
@@ -1369,6 +1566,8 @@ class Control:
         "verify/       the newest verifier reports\n"
         "simhub/       SimHub's own log (SimHub.txt)\n"
         "game/         the game's LiveMotionConnector.log and Game.log (per game channel), sc-launch.log (Linux)\n"
+        "yawvr/        only with YawVR installed: the plugin's install record, the active motion output, the YawVR tap file;\n"
+        "              yawvr/gamelink/ GameLink's own crashlog.txt and *.log\n"
         "dbox/         the D-BOX connector's own logs (LiveMotion folders)\n"
         "dbox.txt      D-BOX's LiveMotion files (size, date, short sha256), the connector version, and on Windows\n"
         "              the D-BOX registry key and service states\n\n"
